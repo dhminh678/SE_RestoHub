@@ -1,22 +1,47 @@
----
-name: "Tính năng hoặc cải tiến"
-about: "Mô tả nhu cầu, phạm vi và điều kiện nghiệm thu"
-title: "[Tính năng] "
----
+name: Feature Request
+about: Đề xuất tính năng mới hoặc cải tiến cho RestoHub
+title: "[FEAT] "
+labels: enhancement
+assignees: ""
 
-## Mục tiêu
+1. Thông tin chung
 
-<!-- Ai cần thay đổi này và muốn đạt kết quả gì? Ví dụ: nhân viên bếp cần cập nhật món đã hoàn thành. -->
+Mã backlog liên quan (nếu có): RH-__
 
-## Phạm vi
+Vai trò bị ảnh hưởng:
 
-<!-- Ghi màn hình, API hoặc dữ liệu cần thay đổi. Liên kết mục thiết kế hoặc issue phụ thuộc nếu có. -->
+[ ] Quản lý (Admin)
 
-## Tiêu chí nghiệm thu
+[ ] Phục vụ (Service)
 
-- [ ] <!-- Hành vi có thể kiểm tra khi thao tác thành công. -->
-- [ ] <!-- Điều kiện lỗi, phân quyền hoặc trường hợp biên cần kiểm tra, nếu có. -->
+[ ] Bếp / Pha chế (Kitchen / KDS)
 
-## Người phụ trách
+[ ] Thu ngân (Cashier)
 
-<!-- Gán thành viên trong mục Assignees khi đã phân công. -->
+[ ] Kho (Inventory)
+
+2. Vấn đề hoặc nhu cầu
+
+Mô tả ngắn gọn bài toán nghiệp vụ cần giải quyết hoặc trải nghiệm cần cải thiện.
+
+3. Giải pháp đề xuất
+
+Mô tả luồng hoạt động mong muốn (màn hình, thao tác người dùng, phản hồi hệ thống).
+
+4. Phạm vi kỹ thuật dự kiến
+
+[ ] apps/api (endpoint mới, Zod schema, sự kiện Socket.IO)
+
+[ ] apps/web (màn hình, component, cập nhật type)
+
+[ ] db/migrations hoặc scripts/seed.mjs (thêm bảng/cột, dữ liệu mẫu)
+
+[ ] tests (bổ sung test case tích hợp)
+
+5. Tiêu chí nghiệm thu (Acceptance Criteria)
+
+[ ]
+
+[ ]
+
+[ ] npm run check, npm run build và npm test đều pass.

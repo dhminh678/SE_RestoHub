@@ -1,11 +1,13 @@
 import { useCallback,useEffect,useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { io } from 'socket.io-client';
-import { apiOrigin,getSession,request,type Role,type Session } from './api';
+import { apiOrigin,getSession,request } from './api';
 import { MenuAdmin,Reports,roles,Staff } from './admin';
 import { Cashier } from './cashier';
 import { Inventory } from './inventory';
-import { Kitchen,Service } from './service';
+import { Kitchen } from './kitchen';
+import { Service } from './service';
+import type { Role,Session } from './types';
 import { Feedback,Field,formValues,useAction,type ScreenProps } from './ui';
 import './style.css';
 

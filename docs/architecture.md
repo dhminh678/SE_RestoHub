@@ -32,10 +32,10 @@ Backend hiện là một ứng dụng Express chia module theo nghiệp vụ. `s
 | Đăng nhập và điều hướng | Lưu phiên trong `sessionStorage`, hiển thị màn hình theo vai trò đã xác thực, quản lý kết nối Socket.IO. | `main.tsx`, `api.ts` |
 | Quản lý | Nhân viên, thực đơn, sơ đồ bàn, tồn kho và báo cáo. | `admin.tsx`, `service.tsx`, `inventory.tsx` |
 | Phục vụ | Sơ đồ bàn, lịch đặt, xếp khách, ghi món, theo dõi món và xác nhận đã dọn. | `service.tsx` |
-| Bếp | Hàng đợi món, cập nhật tiến độ, báo hết món và xuất kho. | `service.tsx`, `inventory.tsx` |
+| Bếp | Hàng đợi món, cập nhật tiến độ, báo hết món và xuất kho. | `kitchen.tsx`, `inventory.tsx` |
 | Thu ngân | Danh sách bàn đang phục vụ, xem trước hóa đơn, xác nhận thanh toán, tra cứu và in. | `cashier.tsx` |
 
-Các file trong bảng nằm dưới `apps/web/src/`. Dùng `api.ts` cho request và `ui.tsx` cho thành phần dùng chung. Khi Socket.IO kết nối lại, giao diện tải trạng thái hiện tại qua API. Sau khi đăng nhập, lựa chọn hiển thị trên frontend dựa vào tài khoản, còn Express quyết định quyền cho từng thao tác.
+Các file trong bảng nằm dưới `apps/web/src/`. Dùng `api.ts` cho request, `types.ts` cho các kiểu dữ liệu dùng chung và `ui.tsx` cho thành phần dùng chung. Khi Socket.IO kết nối lại, giao diện tải trạng thái hiện tại qua API. Sau khi đăng nhập, lựa chọn hiển thị trên frontend dựa vào tài khoản, còn Express quyết định quyền cho từng thao tác.
 
 ## 3. Backend theo nghiệp vụ
 

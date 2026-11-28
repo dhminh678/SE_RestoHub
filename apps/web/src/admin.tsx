@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { currency,request,useData,type Role } from './api';
-import type { Menu } from './service';
+import { currency,request,useData } from './api';
+import type { Employee,MenuCategory,MenuDetails,Report,Role } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
-type Employee = { id:string; username:string; full_name:string; role_code:Role; is_active:boolean };
 
 export function Staff({refresh,reload}:ScreenProps) {
   const list=useData<Employee[]>('/employees',refresh);
@@ -40,9 +39,8 @@ export function Staff({refresh,reload}:ScreenProps) {
 
 export function MenuAdmin({refresh,reload}:ScreenProps) {
   const [term,setTerm]=useState('');
-  type MenuDetails = Menu & { description:string|null; image_url:string|null };
   const menu=useData<MenuDetails[]>(`/menu-items?q=${encodeURIComponent(term)}`,refresh);
-  const categories=useData<{id:string;name:string}[]>('/menu-categories',refresh);
+  const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
   const action=useAction(reload);
   return <Panel title="Thực đơn">
@@ -80,8 +78,6 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
   </Panel>;
 }
 
-type Report = { revenue:string; invoices:number; guests:string; occupied_tables:number;
-  series:{period:string;revenue:string;invoices:number}[];top_items:{item_name:string;quantity:string}[] };
 const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400_000).toISOString().slice(0,10);
 
 export function Reports({refresh}:ScreenProps) {

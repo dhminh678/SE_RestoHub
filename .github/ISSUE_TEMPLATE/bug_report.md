@@ -1,26 +1,53 @@
----
-name: "Báo lỗi"
-about: "Ghi lại cách tái hiện và ảnh hưởng của lỗi"
-title: "[Lỗi] "
----
+name: Bug Report
+about: Báo lỗi phát sinh trong quá trình phát triển hoặc kiểm thử RestoHub
+title: "[BUG] "
+labels: bug
+assignees: ""
 
-## Hiện tượng và ảnh hưởng
+1. Mô tả lỗi
 
-<!-- Lỗi xảy ra ở màn hình hoặc API nào? Vai trò nào bị ảnh hưởng? -->
+Mô tả ngắn gọn lỗi đang gặp phải và tác động đến luồng vận hành.
 
-## Môi trường
+2. Vai trò & khu vực xảy ra lỗi
 
-<!-- Ghi nhánh hoặc commit, môi trường local/demo và phiên bản trình duyệt, Node.js hoặc PostgreSQL nếu liên quan. -->
+Vai trò:
 
-## Các bước tái hiện
+[ ] Quản lý (Admin)
 
-1. <!-- Ghi điều kiện ban đầu hoặc dữ liệu mẫu. -->
-2. <!-- Ghi thao tác gây lỗi. -->
+[ ] Phục vụ (Service)
 
-## Kết quả thực tế
+[ ] Bếp / Pha chế (Kitchen / KDS)
 
-<!-- Ghi nội dung lỗi hoặc đính kèm ảnh/log đã loại thông tin nhạy cảm và dữ liệu khách hàng. -->
+[ ] Thu ngân (Cashier)
 
-## Kết quả mong đợi
+[ ] Kho (Inventory)
 
-<!-- Ghi hành vi dùng để xác minh sau khi sửa. -->
+Thành phần liên quan:
+
+[ ] Frontend (apps/web)
+
+[ ] Backend API / Socket.IO (apps/api)
+
+[ ] Cơ sở dữ liệu / Migration (db/migrations, scripts/)
+
+[ ] Kiểm thử / CI (tests/, GitHub Actions)
+
+3. Các bước tái hiện (Steps to Reproduce)
+
+1.
+
+4. Kết quả mong đợi vs. Thực tế
+
+Mong đợi:
+
+Thực tế:
+
+5. Môi trường & Log lỗi
+
+Môi trường: Local (Docker PostgreSQL / PGlite) / Render / Vercel
+
+Nhánh / Commit:
+
+Log hoặc ảnh chụp màn hình:
+
+Dán stack trace, response lỗi API hoặc console log tại đây
