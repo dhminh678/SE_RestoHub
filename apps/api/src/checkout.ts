@@ -5,8 +5,7 @@ import { permit } from './auth.js';
 import type { Publish } from './catalog.js';
 import type { Connection, Database } from './db.js';
 import { HttpError, id, makeCode, requireRow, text, timestamp, totalMoney } from './http.js';
-import { lockVisit } from './orders.js';
-import { lockTable } from './tables.js';
+import { lockTable, lockVisit } from './tables.js';
 
 const discount = z.object({ voucher: text(32).optional(), discount_amount: totalMoney.optional() })
   .refine((value) => !(value.voucher && value.discount_amount), 'Chỉ áp dụng một loại giảm giá');

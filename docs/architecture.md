@@ -18,10 +18,10 @@ flowchart TD
 
 | Thành phần | Trách nhiệm | Điểm vào |
 |---|---|---|
-| Web | Hiển thị màn hình theo vai trò, nhận thao tác, gọi API và làm mới dữ liệu sau sự kiện. | [`main.tsx`](apps/web/src/main.tsx), [`api.ts`](apps/web/src/api.ts) |
-| API | Xác thực, kiểm tra quyền, xác thực dữ liệu đầu vào, thực thi nghiệp vụ và phát sự kiện. | [`server.ts`](apps/api/src/server.ts), [`app.ts`](apps/api/src/app.ts) |
-| Truy cập dữ liệu | Pool kết nối PostgreSQL, truy vấn tham số và transaction. Các module nghiệp vụ gọi lớp `Database` trực tiếp. | [`db.ts`](apps/api/src/db.ts) |
-| Cơ sở dữ liệu | Lưu tài khoản, phiên, bàn, lịch đặt, lượt phục vụ, order, hóa đơn và kho. | [`001_initial.sql`](db/migrations/001_initial.sql) |
+| Web | Hiển thị màn hình theo vai trò, nhận thao tác, gọi API và làm mới dữ liệu sau sự kiện. | [`main.tsx`](../apps/web/src/main.tsx), [`api.ts`](../apps/web/src/api.ts) |
+| API | Xác thực, kiểm tra quyền, xác thực dữ liệu đầu vào, thực thi nghiệp vụ và phát sự kiện. | [`server.ts`](../apps/api/src/server.ts), [`app.ts`](../apps/api/src/app.ts) |
+| Truy cập dữ liệu | Pool kết nối PostgreSQL, truy vấn tham số và transaction. Các module nghiệp vụ gọi lớp `Database` trực tiếp. | [`db.ts`](../apps/api/src/db.ts) |
+| Cơ sở dữ liệu | Lưu tài khoản, phiên, bàn, lịch đặt, lượt phục vụ, order, hóa đơn và kho. | [`001_initial.sql`](../db/migrations/001_initial.sql) |
 
 Backend hiện là một ứng dụng Express chia module theo nghiệp vụ. `server.ts` đọc cấu hình và khởi động tiến trình. `createApp` nhận `Database` từ bên ngoài để cùng mã HTTP và Socket.IO có thể chạy với PostgreSQL hoặc cơ sở dữ liệu kiểm thử.
 
@@ -32,10 +32,10 @@ Backend hiện là một ứng dụng Express chia module theo nghiệp vụ. `s
 | Đăng nhập và điều hướng | Lưu phiên trong `sessionStorage`, hiển thị màn hình theo vai trò đã xác thực, quản lý kết nối Socket.IO. | `main.tsx`, `api.ts` |
 | Quản lý | Nhân viên, thực đơn, sơ đồ bàn, tồn kho và báo cáo. | `admin.tsx`, `service.tsx`, `inventory.tsx` |
 | Phục vụ | Sơ đồ bàn, lịch đặt, xếp khách, ghi món, theo dõi món và xác nhận đã dọn. | `service.tsx` |
-| Bếp | Hàng đợi món, cập nhật tiến độ, báo hết món và xuất kho. | `service.tsx`, `inventory.tsx` |
+| Bếp | Hàng đợi món, cập nhật tiến độ, báo hết món và xuất kho. | `kitchen.tsx`, `inventory.tsx` |
 | Thu ngân | Danh sách bàn đang phục vụ, xem trước hóa đơn, xác nhận thanh toán, tra cứu và in. | `cashier.tsx` |
 
-Các file trong bảng nằm dưới `apps/web/src/`. Dùng `api.ts` cho request và `ui.tsx` cho thành phần dùng chung. Khi Socket.IO kết nối lại, giao diện tải trạng thái hiện tại qua API. Sau khi đăng nhập, lựa chọn hiển thị trên frontend dựa vào tài khoản, còn Express quyết định quyền cho từng thao tác.
+Các file trong bảng nằm dưới `apps/web/src/`. Dùng `api.ts` cho request, `types.ts` cho các kiểu dữ liệu dùng chung và `ui.tsx` cho thành phần dùng chung. Khi Socket.IO kết nối lại, giao diện tải trạng thái hiện tại qua API. Sau khi đăng nhập, lựa chọn hiển thị trên frontend dựa vào tài khoản, còn Express quyết định quyền cho từng thao tác.
 
 ## 3. Backend theo nghiệp vụ
 
@@ -46,10 +46,20 @@ Các đường dẫn trong bảng tương đối so với tiền tố `/api`. Ch
 | `auth.ts` | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, `GET /employees` | Vai trò, nhân viên và phiên đăng nhập |
 | `catalog.ts` | `GET /menu-categories`, `GET /menu-items`, `PATCH /menu-items/:id` | Nhóm món, món, giá hiện tại và trạng thái phục vụ |
 | `tables.ts` | `GET /tables`, `POST /reservations`, `POST /tables/:id/visits`, `POST /tables/:id/cleaned` | Bàn, lịch đặt và lượt phục vụ |
-| `orders.ts` | `POST /visits/:id/orders`, `POST /orders/:id/send`, `GET /kitchen/queue`, `PATCH /order-items/:id` | Phiếu gọi món, món trong lượt và trạng thái chế biến |
+| [`modules/orders/`](../apps/api/src/modules/orders) | `POST /visits/:id/orders`, `POST /orders/:id/send`, `GET /kitchen/queue`, `PATCH /order-items/:id` | Phiếu gọi món, món trong lượt và trạng thái chế biến |
 | `checkout.ts` | `POST /visits/:id/invoice-preview`, `POST /visits/:id/checkout`, `GET /invoices`, `POST /vouchers` | Hóa đơn, chi tiết hóa đơn và voucher |
 | `inventory.ts` | `GET /ingredients`, `GET/POST /stock-receipts`, `GET/POST /stock-issues` | Nguyên liệu, tồn và phiếu nhập/xuất |
 | `reports.ts` | `GET /reports/revenue` | Số liệu tổng hợp từ hóa đơn, lượt phục vụ và bàn |
+
+Module gọi món chia thành ba file trong `apps/api/src/modules/orders/`.
+
+| File | Trách nhiệm |
+|---|---|
+| [`order-routes.ts`](../apps/api/src/modules/orders/order-routes.ts) | Kiểm tra quyền và request, trả HTTP và phát sự kiện sau khi thao tác ghi thành công. |
+| [`order-service.ts`](../apps/api/src/modules/orders/order-service.ts) | Điều phối transaction, chống ghi trùng, kiểm tra lượt đang mở và chuyển trạng thái món. |
+| [`order-repository.ts`](../apps/api/src/modules/orders/order-repository.ts) | Truy vấn và ghi order, dòng món và hàng đợi bếp. |
+
+Hàm khóa lượt phục vụ nằm trong `tables.ts`, được dùng chung bởi module gọi món và thanh toán. Các module khác vẫn nằm trực tiếp trong `apps/api/src/`.
 
 `auth.ts` kiểm tra JWT, phiên còn hiệu lực và tài khoản đang hoạt động. Router nghiệp vụ dùng middleware kiểm tra vai trò và Zod kiểm tra dữ liệu đầu vào. `http.ts` cung cấp cách xử lý lỗi chung. Các module giữ quy tắc tính tiền, thay đổi trạng thái và quyền truy cập ở phía API.
 
@@ -98,7 +108,7 @@ Socket.IO xác thực token khi kết nối và kiểm tra lại phiên định 
 | Gửi lại yêu cầu | Giữ `request_id` cho lần thử lại của cùng một thao tác ở các API tạo order, thanh toán, nhập và xuất kho. |
 | Báo cáo | Doanh thu lấy từ hóa đơn `PAID` theo thời điểm thanh toán. Khoảng ngày kết thúc loại trừ và được tính theo `Asia/Ho_Chi_Minh`. Tiền và ID dạng chuỗi ở các điểm giao tiếp đã dùng kiểu này. |
 
-Chi tiết thực thể và từ điển dữ liệu nằm trong [tài liệu thiết kế](docs/design.md). Khi bổ sung thay đổi schema, tạo migration kế tiếp và kiểm tra dữ liệu từ phiên bản trước.
+Chi tiết thực thể và từ điển dữ liệu nằm trong [tài liệu thiết kế](design.md). Khi bổ sung thay đổi schema, tạo migration kế tiếp và kiểm tra dữ liệu từ phiên bản trước.
 
 ## 6. Cấu hình chạy và triển khai
 
@@ -108,9 +118,11 @@ Chi tiết thực thể và từ điển dữ liệu nằm trong [tài liệu th
 | Kiểm thử | `npm run check` kiểm tra kiểu và `npm run build` tạo bản build web và API. | `npm test` mặc định dùng PGlite. GitHub Actions chạy migration và cùng bộ test trên PostgreSQL 16 trong cơ sở dữ liệu kiểm thử. |
 | Demo theo thiết kế | Vercel build frontend, `VITE_API_URL` trỏ đến API. | Render chạy Express/Socket.IO, `WEB_ORIGINS` cho phép origin của frontend, `DATABASE_URL` trỏ đến Supabase. |
 
-[Xem cách thiết lập và chạy dự án](README.md)
+[Xem cách thiết lập và chạy dự án](../README.md)
 
 ## 7. Hướng mở rộng theo backlog
+
+[Xem kiến trúc đích trong design.md](design.md#3-thiết-kế-kiến-trúc). Outbox Worker, scheduler và schema đích là các bước triển khai tiếp theo. Khi xử lý phần thanh toán, cần xác định cách chuyển từ hóa đơn theo lượt phục vụ sang hóa đơn theo Order với các lượt cũ có nhiều phiếu.
 
 | Hạng mục | Nơi bổ sung và điểm cần thống nhất |
 |---|---|
@@ -120,4 +132,4 @@ Chi tiết thực thể và từ điển dữ liệu nằm trong [tài liệu th
 | RH-08, RH-09 · Báo cáo | Mở rộng `reports.ts`. Thống nhất khoảng ngày, múi giờ và công thức để bảng, biểu đồ và tệp xuất dùng cùng số liệu. |
 | RH-12 · Nhiều instance | Hạng mục mở rộng. Cần chốt cơ chế chia sẻ sự kiện, giới hạn đăng nhập và hành vi thu hồi phiên giữa các instance trước khi đổi mô hình triển khai. |
 
-Các hạng mục trên thuộc backlog. Phạm vi đã triển khai được ghi trong [`docs/implementation.md`](docs/implementation.md). Khi thay đổi API, schema hoặc sự kiện, ghi trong PR các module bị ảnh hưởng, cách tương thích với dữ liệu cũ và kịch bản đã kiểm tra. Quy ước làm việc trong repo nằm ở [`AGENTS.md`](AGENTS.md).
+Các hạng mục trên thuộc backlog. Phạm vi đã triển khai được ghi trong [`docs/implementation.md`](implementation.md). Khi thay đổi API, schema hoặc sự kiện, ghi trong PR các module bị ảnh hưởng, cách tương thích với dữ liệu cũ và kịch bản đã kiểm tra. Quy ước làm việc trong repo nằm ở [`AGENTS.md`](../AGENTS.md).

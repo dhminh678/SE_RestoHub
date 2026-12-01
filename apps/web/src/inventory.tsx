@@ -1,10 +1,7 @@
 import { useRef,useState } from 'react';
 import { dateTime,request,useData } from './api';
+import type { Ingredient,StockLine,StockMove } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
-
-type Ingredient = { id:string; code:string; name:string; unit:string; stock_qty:string; safety_qty:string; low_stock:boolean };
-type StockLine = { ingredient_id:string; quantity:string; unit_cost:string; key:number };
-type StockMove = { id:string; code:string; created_at:string; supplier_name?:string; reason?:string; items:{ ingredient_id:string|number;quantity:string|number }[] };
 
 export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean}) {
   const data=useData<Ingredient[]>('/ingredients',refresh);

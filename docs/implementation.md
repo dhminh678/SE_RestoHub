@@ -1,6 +1,6 @@
 # Đối chiếu phạm vi triển khai RestoHub
 
-Tài liệu thiết kế nằm trong [design.md](design.md). Bản khởi tạo dùng Node.js 24 và TypeScript cho frontend lẫn backend. Nhà hàng vận hành từ một PostgreSQL dùng chung.
+[design.md](design.md) mô tả kiến trúc đích. [architecture.md](architecture.md) ghi cấu trúc đang chạy. Bản khởi tạo dùng Node.js 24 và TypeScript cho frontend lẫn backend. Nhà hàng vận hành từ một PostgreSQL dùng chung.
 
 | Yêu cầu | Phần đã triển khai |
 |---|---|
@@ -24,6 +24,8 @@ Tài liệu thiết kế nằm trong [design.md](design.md). Bản khởi tạo 
 - Migration có thêm các trường nhận diện lần gửi lại trong `orders` và `invoices`, cùng khóa xem trước hóa đơn. Các trường này bổ sung cho lược đồ trong tài liệu thiết kế.
 
 ## Phần còn mở
+
+- Thiết kế đích bổ sung Outbox Worker, scheduler đặt bàn, audit và API mới. Backend hiện phát sự kiện sau khi thao tác ghi thành công. Cơ sở dữ liệu hiện có một hóa đơn theo `table_visits.id`, với nhiều phiếu gọi món cho một lượt.
 
 - Tải ảnh và nén ảnh trong ứng dụng. Bản hiện tại dùng URL ảnh.
 - Màn hình quản lý mã giảm giá. Bản hiện tại cung cấp API tạo mã.

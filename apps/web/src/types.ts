@@ -1,0 +1,99 @@
+export type Role = 'MANAGER' | 'WAITER' | 'CHEF' | 'CASHIER';
+export type User = { id: string; full_name: string; role_code: Role };
+export type Session = { token: string; user: User };
+
+export type Employee = { id: string; username: string; full_name: string; role_code: Role; is_active: boolean };
+
+export type MenuCategory = { id: string; name: string };
+export type Menu = {
+  id: string;
+  code: string;
+  name: string;
+  category: string;
+  category_id: string;
+  sale_price: string;
+  is_available: boolean;
+};
+export type MenuDetails = Menu & { description: string | null; image_url: string | null };
+
+export type Table = {
+  id: string;
+  table_number: string;
+  capacity: number;
+  display_order: number;
+  status: string;
+  display_status: string;
+  visit_id: string | null;
+};
+export type Booking = {
+  id: string;
+  table_id: string;
+  table_number: string;
+  guest_name: string;
+  guest_phone: string;
+  guest_count: number;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+  note: string | null;
+};
+export type OrderItem = {
+  id: string;
+  order_id: string;
+  visit_id: string;
+  order_code: string;
+  table_number: string;
+  item_name: string;
+  menu_item_id: string;
+  quantity: number;
+  unit_price: string;
+  note: string | null;
+  status: string;
+  version: number;
+  sent_at: string | null;
+};
+
+export type InvoiceLine = { item_name: string; quantity: number; unit_price: string };
+export type InvoiceAmounts = {
+  table_number: string;
+  items: InvoiceLine[];
+  total_amount: string;
+  subtotal: string;
+  discount_amount: string;
+};
+export type Quote = InvoiceAmounts & { quote_key: string; pending: boolean };
+export type Invoice = InvoiceAmounts & {
+  id: string;
+  code: string;
+  paid_at: string;
+  payment_method: string;
+  cash_received: string | null;
+};
+
+export type Ingredient = {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+  stock_qty: string;
+  safety_qty: string;
+  low_stock: boolean;
+};
+export type StockLine = { ingredient_id: string; quantity: string; unit_cost: string; key: number };
+export type StockMove = {
+  id: string;
+  code: string;
+  created_at: string;
+  supplier_name?: string;
+  reason?: string;
+  items: { ingredient_id: string | number; quantity: string | number }[];
+};
+
+export type Report = {
+  revenue: string;
+  invoices: number;
+  guests: string;
+  occupied_tables: number;
+  series: { period: string; revenue: string; invoices: number }[];
+  top_items: { item_name: string; quantity: string }[];
+};

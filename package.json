@@ -10,6 +10,7 @@
     "dev": "concurrently -k -n api,web \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node --watch --import tsx apps/api/src/server.ts",
     "dev:web": "vite --config apps/web/vite.config.ts",
+    "demo": "node --import tsx scripts/demo.mjs",
     "build": "npm run build:api && npm run build:web",
     "build:api": "tsc -p apps/api/tsconfig.json",
     "build:web": "vite build --config apps/web/vite.config.ts",

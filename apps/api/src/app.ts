@@ -8,7 +8,7 @@ import { checkoutRoutes } from './checkout.js';
 import type { Database } from './db.js';
 import { handleError } from './http.js';
 import { inventoryRoutes } from './inventory.js';
-import { orderRoutes } from './orders.js';
+import { orderRoutes } from './modules/orders/order-routes.js';
 import { reportRoutes } from './reports.js';
 import { tableRoutes } from './tables.js';
 

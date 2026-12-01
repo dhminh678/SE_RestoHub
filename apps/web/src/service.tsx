@@ -1,16 +1,7 @@
 import { useRef,useState } from 'react';
 import { currency,dateTime,request,useData } from './api';
-import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
-
-export type Table = { id:string; table_number:string; capacity:number; display_order:number; status:string; display_status:string; visit_id:string|null };
-export type Menu = { id:string; code:string; name:string; category:string; category_id:string; sale_price:string; is_available:boolean };
-type Booking = { id:string; table_id:string; table_number:string; guest_name:string; guest_phone:string; guest_count:number; starts_at:string; ends_at:string; status:string; note:string|null };
-type Item = { id:string; order_id:string; visit_id:string; order_code:string; table_number:string; item_name:string; menu_item_id:string; quantity:number; unit_price:string; note:string|null; status:string; version:number; sent_at:string|null };
-const states: Record<string,string> = {
-  AVAILABLE:'Trống', RESERVED:'Đã đặt trước', OCCUPIED:'Đang phục vụ', CLEANING:'Chờ dọn',
-  ACTIVE:'Còn hiệu lực', SEATED:'Đã nhận khách', CANCELLED:'Đã hủy', DRAFT:'Nháp',
-  QUEUED:'Chờ chế biến', COOKING:'Đang chế biến', DONE:'Hoàn thành', SERVED:'Đã phục vụ',
-};
+import type { Booking,Menu,OrderItem,Table } from './types';
+import { Feedback,Field,formValues,Grid,Panel,statusLabels,useAction,type ScreenProps } from './ui';
 const local = (value: string) => new Date(Date.parse(value) + 7*3_600_000).toISOString().slice(0,16);
 const vietnamTime = (value: string) => new Date(`${value}:00+07:00`).toISOString();
 
@@ -28,7 +19,7 @@ export function Service({ refresh,reload,manage = false }: ScreenProps & { manag
       <div className="table-grid">{tables?.value?.map((table) => <button key={table.id} type="button"
         aria-pressed={table.id===selected} className={`table-card ${table.display_status.toLowerCase()}`}
         onClick={() => { setSelected(table.id); setEditBooking(null); setShowBooking(false); }}>
-        <strong>{table.table_number}</strong><span>{table.capacity} chỗ</span><span>{states[table.display_status]}</span>
+        <strong>{table.table_number}</strong><span>{table.capacity} chỗ</span><span>{statusLabels[table.display_status]}</span>
       </button>)}</div>
       {manage && <form className="fields" onSubmit={(e) => {
         e.preventDefault(); const b=formValues(e.currentTarget);
@@ -90,7 +81,7 @@ export function Service({ refresh,reload,manage = false }: ScreenProps & { manag
       <Grid columns={['Khách','Thời gian','Trạng thái','Thao tác']} rows={(bookings?.value ?? []).map((b) => {
         const active = b.status==='ACTIVE' && Date.parse(b.ends_at)>Date.now();
         return [<>{b.guest_name}<small>{b.guest_count} khách · {b.guest_phone}</small></>,
-          <>{dateTime(b.starts_at)}<small>Đến {dateTime(b.ends_at)}</small></>,!active && b.status==='ACTIVE' ? 'Hết hạn' : states[b.status],
+          <>{dateTime(b.starts_at)}<small>Đến {dateTime(b.ends_at)}</small></>,!active && b.status==='ACTIVE' ? 'Hết hạn' : statusLabels[b.status],
           active && <div className="actions"><button className="secondary" onClick={() => {setEditBooking(b);setShowBooking(true);}}>Sửa</button>
             <button className="secondary" disabled={action.busy} onClick={() => {
               if (window.confirm('Hủy phiếu đặt bàn này?')) void action.run(() => request(`/reservations/${b.id}`,{status:'CANCELLED'},'PATCH'));
@@ -104,12 +95,12 @@ function OrderDesk({ visitId,canOrder,canEdit,canServe,refresh,reload }: ScreenP
   visitId:string; canOrder:boolean; canEdit:boolean; canServe:boolean;
 }) {
   const menu = useData<Menu[]>(canOrder ? '/menu-items' : null,refresh);
-  const items = useData<Item[]>(`/visits/${visitId}/order-items`,refresh);
+  const items = useData<OrderItem[]>(`/visits/${visitId}/order-items`,refresh);
   const [cart,setCart] = useState<{ menu_item_id:string; quantity:number; note:string }[]>([]);
-  const [edit,setEdit] = useState<Item | null>(null);
+  const [edit,setEdit] = useState<OrderItem | null>(null);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
-  function changeItem(item: Item, patch: object) {
+  function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
   return <>
@@ -148,7 +139,7 @@ function OrderDesk({ visitId,canOrder,canEdit,canServe,refresh,reload }: ScreenP
     {edit.status!=='DRAFT' && <label className="check"><input name="approved" type="checkbox" required/> Bếp đã đồng ý</label>}
     <button disabled={action.busy}>Lưu món</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Đóng</button></form>}
     <Grid columns={['Món','SL','Đơn giá','Trạng thái','Thao tác']} rows={(items?.value ?? []).map((item) => [
-      <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),states[item.status],
+      <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),statusLabels[item.status],
       <div className="actions">
         {canServe && item.status==='DONE' && <button disabled={action.busy} onClick={() => void action.run(() => changeItem(item,{action:'served'}))}>Đã phục vụ</button>}
         {canEdit && !['CANCELLED','SERVED'].includes(item.status) && <>
@@ -162,29 +153,4 @@ function OrderDesk({ visitId,canOrder,canEdit,canServe,refresh,reload }: ScreenP
       </div>,
     ])}/>
   </>;
-}
-
-export function Kitchen({ refresh,reload }: ScreenProps) {
-  const queue = useData<Item[]>('/kitchen/queue',refresh);
-  const action = useAction(reload);
-  return <Panel title="Món đang xử lý">
-    <Feedback error={queue?.error ?? action.error} message={action.message}/>
-    {queue?.value?.length===0 && <p className="empty">Chưa có món chờ xử lý.</p>}
-    <div className="kitchen-grid">{queue?.value?.map((item) => <article key={item.id} className={`kitchen-item ${item.status.toLowerCase()}`}>
-      <header><strong>Bàn {item.table_number}</strong><span className="tag">{states[item.status]}</span></header>
-      <h3>{item.quantity} × {item.item_name}</h3>{item.note && <p>{item.note}</p>}
-      <small>{item.sent_at && dateTime(item.sent_at)} · {item.order_code}</small>
-      <div className="actions">
-        {item.status!=='DONE' && <button disabled={action.busy} onClick={() => void action.run(() => request(
-          `/order-items/${item.id}`,{version:item.version,action:item.status==='QUEUED' ? 'start' : 'done'},'PATCH'))}>
-          {item.status==='QUEUED' ? 'Bắt đầu chế biến' : 'Hoàn thành'}
-        </button>}
-        <button className="secondary" disabled={action.busy} onClick={() => {
-          if (window.confirm('Ngừng nhận thêm món này trên thực đơn?')) {
-            void action.run(() => request(`/menu-items/${item.menu_item_id}/report-unavailable`,{}));
-          }
-        }}>Báo hết món</button>
-      </div>
-    </article>)}</div>
-  </Panel>;
 }

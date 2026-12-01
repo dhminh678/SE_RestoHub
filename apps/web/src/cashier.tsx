@@ -1,12 +1,7 @@
 import { useRef,useState } from 'react';
 import { currency,dateTime,request,useData } from './api';
-import type { Table } from './service';
+import type { Invoice,InvoiceAmounts,Quote,Table } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
-
-type Line = { item_name:string; quantity:number; unit_price:string };
-type Amounts = { table_number:string; items:Line[]; total_amount:string; subtotal:string; discount_amount:string };
-type Quote = Amounts & { quote_key:string; pending:boolean };
-type Invoice = Amounts & { id:string; code:string; paid_at:string; payment_method:string; cash_received:string|null };
 
 export function Cashier({ refresh,reload }: ScreenProps) {
   const tables = useData<Table[]>('/tables',refresh);
@@ -33,7 +28,7 @@ export function Cashier({ refresh,reload }: ScreenProps) {
   </>;
 }
 
-function Bill({ data }: { data:Amounts }) {
+function Bill({ data }: { data:InvoiceAmounts }) {
   return <>
     <Grid columns={['Món','Số lượng','Đơn giá','Thành tiền']} rows={data.items.map((item) =>
       [item.item_name,item.quantity,currency(item.unit_price),currency(BigInt(item.quantity)*BigInt(item.unit_price))])}/>

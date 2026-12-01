@@ -2,6 +2,12 @@ import { useRef, useState, type ReactNode } from 'react';
 
 export type ScreenProps = { refresh: number; reload: () => void };
 
+export const statusLabels: Record<string, string> = {
+  AVAILABLE: 'Trống', RESERVED: 'Đã đặt trước', OCCUPIED: 'Đang phục vụ', CLEANING: 'Chờ dọn',
+  ACTIVE: 'Còn hiệu lực', SEATED: 'Đã nhận khách', CANCELLED: 'Đã hủy', DRAFT: 'Nháp',
+  QUEUED: 'Chờ chế biến', COOKING: 'Đang chế biến', DONE: 'Hoàn thành', SERVED: 'Đã phục vụ',
+};
+
 export function useAction(reload: () => void) {
   const running = useRef(false);
   const [busy,setBusy] = useState(false);

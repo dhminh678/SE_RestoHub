@@ -9,6 +9,10 @@ export async function lockTable(tx: Connection, tableId: string) {
   return requireRow((await tx.query('SELECT * FROM dining_tables WHERE id=$1 FOR UPDATE', [tableId])).rows[0], 'Không tìm thấy bàn');
 }
 
+export async function lockVisit(tx: Connection, visitId: string) {
+  return requireRow((await tx.query('SELECT * FROM table_visits WHERE id=$1 FOR UPDATE', [visitId])).rows[0], 'Không tìm thấy lượt phục vụ');
+}
+
 export function tableRoutes(db: Database, publish: Publish) {
   const router = Router();
   const front = permit('WAITER', 'MANAGER');

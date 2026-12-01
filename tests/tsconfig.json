@@ -6,5 +6,5 @@
     "types": ["node"],
     "noEmit": true
   },
-  "include": ["*.test.ts"]
+  "include": ["*.ts"]
 }

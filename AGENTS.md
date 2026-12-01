@@ -37,7 +37,7 @@ npm test
 
 ## Frontend
 
-- Dùng lại API client trong `apps/web/src/api.ts`, các thành phần chung trong `ui.tsx` và bố cục hiện có. Giao diện lấy vai trò từ tài khoản đã xác thực. Quyền thao tác do API kiểm tra.
+- Dùng lại API client trong `apps/web/src/api.ts`, các kiểu dữ liệu dùng chung trong `apps/web/src/types.ts`, các thành phần chung trong `ui.tsx` và bố cục hiện có. Giao diện lấy vai trò từ tài khoản đã xác thực. Quyền thao tác do API kiểm tra.
 - Với màn hình có truy vấn hoặc biểu mẫu, xử lý trạng thái đang tải, dữ liệu rỗng và lỗi. Giữ nội dung người dùng đã nhập khi yêu cầu thất bại và tránh gửi lặp khi thao tác đang xử lý.
 - Khi sửa UI, kiểm tra thiết bị phù hợp với vai trò: Phục vụ ở 390×844, Bếp ở 1024×768, Quản lý và Thu ngân ở 1440×900. Với thay đổi luồng, thử thao tác bằng tài khoản đúng vai trò trên trình duyệt.
 - Với Socket.IO, dọn listener đúng vòng đời. Sau khi kết nối lại, tải dữ liệu hiện hành qua API và kiểm tra việc nhận lại sự kiện không tạo bản ghi hoặc thẻ trùng.
@@ -45,7 +45,7 @@ npm test
 ## Backend và dữ liệu
 
 - Đặt route mới trong module nghiệp vụ tương ứng dưới `/api`. Dùng lại Zod, middleware xác thực/kiểm tra vai trò và xử lý lỗi trong `auth.ts`, `http.ts`. Truy vấn PostgreSQL dùng tham số.
-- Giữ nguyên hợp đồng hiện có trừ khi issue yêu cầu thay đổi. Nếu đổi request, response hoặc payload Socket.IO, cập nhật bên gọi, kiểm thử và tài liệu liên quan trong cùng PR.
+- Giữ nguyên hợp đồng hiện có trừ khi issue yêu cầu thay đổi. Nếu đổi schema Zod, request, response hoặc payload Socket.IO ở API, cập nhật kiểu dữ liệu frontend trong `apps/web/src/types.ts`, bên gọi, kiểm thử và tài liệu liên quan trong cùng PR.
 - Giữ các thao tác phụ thuộc nhau trong cùng transaction, đặc biệt khi thanh toán, chuyển trạng thái bàn và cập nhật tồn kho. Bảo toàn xử lý gửi lại qua `request_id` ở các luồng đang dùng cơ chế này. Chỉ phát sự kiện cập nhật sau khi dữ liệu đã được ghi thành công.
 - Duy trì ID và tiền dạng chuỗi tại biên API theo hợp đồng hiện tại. Dùng thời điểm thanh toán để tính doanh thu từ hóa đơn `PAID`; kỳ báo cáo kết thúc loại trừ theo múi giờ `Asia/Ho_Chi_Minh`.
 - Khi đổi schema, thêm migration kế tiếp có số thứ tự và kiểm tra cả cơ sở dữ liệu mới lẫn cơ sở dữ liệu đã chạy bản trước. Giữ nguyên các migration đã áp dụng ở môi trường chung.

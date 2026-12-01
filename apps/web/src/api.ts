@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
+import type { Role, Session, User } from './types';
 
+export type { Role, Session, User };
 export const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/,'') ?? '';
-
-export type Role = 'MANAGER' | 'WAITER' | 'CHEF' | 'CASHIER';
-export type User = { id: string; full_name: string; role_code: Role };
-export type Session = { token: string; user: User };
 
 export function getSession(): Session | null {
   try { return JSON.parse(sessionStorage.getItem('restohub.session') ?? 'null'); }
