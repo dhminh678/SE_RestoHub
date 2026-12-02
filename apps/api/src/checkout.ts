@@ -128,6 +128,13 @@ export function checkoutRoutes(db: Database, publish: Publish) {
   router.get('/invoices/:id', permit('CASHIER','MANAGER'), async (req,res) => {
     res.json(await getInvoice(db,id.parse(req.params.id)));
   });
+  router.get('/vouchers', permit('MANAGER'), async (_req,res) => {
+    const { rows } = await db.query(`
+      SELECT id,code,discount_type,discount_value,min_subtotal,valid_from,valid_until,is_active
+      FROM vouchers ORDER BY id DESC
+    `);
+    res.json(rows);
+  });
   router.post('/vouchers', permit('MANAGER'), async (req,res) => {
     const b = z.object({ code: text(32), discount_type: z.enum(['FIXED','PERCENT']),
       discount_value: z.string().regex(/^\d{1,14}(\.\d{1,2})?$/), min_subtotal: totalMoney.default('0'),
