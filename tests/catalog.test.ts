@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
+import sharp from 'sharp';
+import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
 import { setupTestApp } from './support.js';
 
 test('Catalog · quản lý nhóm món, món ăn, tìm kiếm và đồng bộ sự kiện', async (t) => {
@@ -93,4 +98,129 @@ test('Catalog · chỉ Bếp được báo hết món và phát MENU_UPDATED_EVE
 
   const items = await api('/menu-items', 200, waiterToken);
   assert.equal(items[0].is_available, false);
+});
+
+test('Catalog · tải lên, nén ảnh món ăn, phân quyền và giữ ảnh cũ khi lỗi', async (t) => {
+  const { api, base, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const chefToken = await login('chef');
+
+  const upload = async (token: string | undefined, file?: { data: Uint8Array; name: string; type: string }) => {
+    const form = new FormData();
+    if (file) form.append('image', new Blob([new Uint8Array(file.data)], { type: file.type }), file.name);
+    return fetch(`${base}/api/menu-images`, {
+      method: 'POST',
+      body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+  };
+
+  const validPng = await sharp({
+    create: { width: 2000, height: 1500, channels: 3, background: { r: 210, g: 120, b: 60 } },
+  }).png().toBuffer();
+
+  // Chưa đăng nhập -> 401; vai trò khác Quản lý -> 403
+  assert.equal((await upload(undefined, { data: validPng, name: 'dish.png', type: 'image/png' })).status, 401);
+  assert.equal((await upload(waiterToken, { data: validPng, name: 'dish.png', type: 'image/png' })).status, 403);
+  assert.equal((await upload(chefToken, { data: validPng, name: 'dish.png', type: 'image/png' })).status, 403);
+
+  // Thiếu file hoặc sai định dạng -> 400
+  assert.equal((await upload(managerToken)).status, 400);
+  const fakeRes = await upload(managerToken, {
+    data: Buffer.from('not an image'),
+    name: 'fake.jpg',
+    type: 'image/jpeg',
+  });
+  assert.equal(fakeRes.status, 400);
+
+  // Upload ảnh hợp lệ -> 201, nén <= 2 MB và mở lại được URL
+  const okRes = await upload(managerToken, { data: validPng, name: 'dish.png', type: 'image/png' });
+  assert.equal(okRes.status, 201);
+  const { image_url } = (await okRes.json()) as { image_url: string };
+  assert.ok(image_url.startsWith(`${base}/uploads/menu/`));
+
+  const uploadedFilename = path.basename(new URL(image_url).pathname);
+  t.after(() => unlink(path.join(LOCAL_MENU_UPLOAD_DIR, uploadedFilename)).catch(() => undefined));
+
+  const fetched = await fetch(image_url);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('content-type'), 'image/webp');
+  const storedBytes = new Uint8Array(await fetched.arrayBuffer());
+  assert.ok(storedBytes.byteLength > 0 && storedBytes.byteLength <= 2 * 1024 * 1024);
+
+  // Món đã có URL ảnh cũ: khi upload mới thất bại hoặc không gửi lại thì giữ nguyên ảnh cũ
+  const cat = await api('/menu-categories', 201, managerToken, { name: 'Hải sản' });
+  const oldUrl = 'https://example.com/old-dish.jpg';
+  const dish = await api('/menu-items', 201, managerToken, {
+    code: 'HS01',
+    name: 'Tôm hấp',
+    category_id: cat.id,
+    sale_price: '150000',
+    image_url: oldUrl,
+  });
+
+  // Mô phỏng sửa món khi chưa đổi ảnh (upload lỗi không cập nhật image_url)
+  const kept = await api(`/menu-items/${dish.id}`, 200, managerToken, { name: 'Tôm hấp bia' }, 'PATCH');
+  assert.equal(kept.image_url, oldUrl);
+
+  // Cập nhật sang URL ảnh mới vừa upload và đọc lại
+  const updated = await api(`/menu-items/${dish.id}`, 200, managerToken, { image_url }, 'PATCH');
+  assert.equal(updated.image_url, image_url);
+  const list = await api('/menu-items?q=HS01', 200, waiterToken);
+  assert.equal(list[0].image_url, image_url);
+});
+
+test('Catalog · FR-MENU-01 món tạm ngưng không gọi mới được nhưng giữ nguyên hóa đơn cũ', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const cashierToken = await login('cashier');
+
+  const table = await api('/tables', 201, managerToken, { table_number: 'B01', capacity: 4 });
+  const table2 = await api('/tables', 201, managerToken, { table_number: 'B02', capacity: 4 });
+  const cat = await api('/menu-categories', 201, managerToken, { name: 'Món kho' });
+  const dish = await api('/menu-items', 201, managerToken, {
+    code: 'MK01',
+    name: 'Cá kho tộ',
+    category_id: cat.id,
+    sale_price: '85000',
+  });
+
+  // Lượt 1: gọi món và thanh toán hóa đơn trước khi món tạm ngưng / đổi giá
+  const visit1 = await api(`/tables/${table.id}/visits`, 201, waiterToken, { guest_count: 2 });
+  await api(`/visits/${visit1.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: dish.id, quantity: 2 }],
+  });
+  const quote = await api(`/visits/${visit1.id}/invoice-preview`, 200, cashierToken, {});
+  const invoice = await api(`/visits/${visit1.id}/checkout`, 201, cashierToken, {
+    quote_key: quote.quote_key,
+    request_id: randomUUID(),
+    payment_method: 'QR',
+    confirm_pending: true,
+  });
+
+  // Quản lý chuyển món sang tạm ngưng và đổi tên + giá
+  await api(`/menu-items/${dish.id}`, 200, managerToken, {
+    is_available: false,
+    name: 'Cá kho niêu đất',
+    sale_price: '99000',
+  }, 'PATCH');
+
+  // Lượt 2: không thể gọi món đang tạm ngưng vào đơn mới
+  const visit2 = await api(`/tables/${table2.id}/visits`, 201, waiterToken, { guest_count: 2 });
+  await api(`/visits/${visit2.id}/orders`, 409, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: dish.id, quantity: 1 }],
+  });
+
+  // Hóa đơn cũ vẫn giữ nguyên tên và đơn giá đã chốt
+  const { rows } = await db.query(
+    'SELECT item_name, unit_price, quantity FROM invoice_items WHERE invoice_id=$1',
+    [invoice.id],
+  );
+  assert.deepEqual(rows, [{ item_name: 'Cá kho tộ', unit_price: '85000', quantity: 2 }]);
 });

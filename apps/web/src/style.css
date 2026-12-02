@@ -44,6 +44,8 @@ nav { display: grid; align-content: start; gap: .35rem; padding: 1.4rem .8rem; b
 .panel { margin-bottom: 1rem; padding: clamp(.85rem, 2.5vw, 1.4rem); border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .fields { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem .9rem; margin: .85rem 0; }
 .fields > label:not(.check) { flex: 1 1 150px; }
+.menu-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border, #d8d3c8); display: block; }
+.menu-preview { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--border, #d8d3c8); }
 .split { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); align-items: end; gap: .85rem; }
 .split form { margin: 0; }
 .notice { padding: .65rem .85rem; border-radius: 8px; background: #e5efde; color: #234834; margin-bottom: .8rem; }

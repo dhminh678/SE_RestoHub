@@ -15,6 +15,7 @@ export type Menu = {
   is_available: boolean;
 };
 export type MenuDetails = Menu & { description: string | null; image_url: string | null };
+export type MenuImageUpload = { image_url: string };
 
 export type Table = {
   id: string;

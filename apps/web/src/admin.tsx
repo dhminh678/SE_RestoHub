@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { currency,request,useData } from './api';
+import { useEffect, useState } from 'react';
+import { currency, request, uploadMenuImage, useData } from './api';
 import type { Employee,MenuCategory,MenuDetails,Report,Role } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
@@ -42,9 +42,46 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
   const menu=useData<MenuDetails[]>(`/menu-items?q=${encodeURIComponent(term)}`,refresh);
   const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
+  const [imageUrl,setImageUrl]=useState('');
+  const [localPreview,setLocalPreview]=useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
+  const [uploadError,setUploadError]=useState<string | null>(null);
   const action=useAction(reload);
+
+  useEffect(() => () => { if (localPreview) URL.revokeObjectURL(localPreview); }, [localPreview]);
+
+  const selectForEdit = (item: MenuDetails | null) => {
+    setEdit(item);
+    setImageUrl(item?.image_url ?? '');
+    setLocalPreview(null);
+    setUploadError(null);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    const preview = URL.createObjectURL(file);
+    setLocalPreview(preview);
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const uploaded = await uploadMenuImage(file);
+      setImageUrl(uploaded.image_url);
+      setLocalPreview(null);
+    } catch (err) {
+      setLocalPreview(null);
+      setUploadError(err instanceof Error ? err.message : 'Không thể tải ảnh lên');
+    } finally {
+      setUploading(false);
+      input.value = '';
+    }
+  };
+
+  const previewSrc = localPreview || imageUrl.trim() || null;
+
   return <Panel title="Thực đơn">
-    <Feedback error={menu?.error ?? categories?.error ?? action.error} message={action.message}/>
+    <Feedback error={menu?.error ?? categories?.error ?? uploadError ?? action.error} message={action.message}/>
     <div className="split">
       <Field label="Tìm món theo mã hoặc tên"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)}/></Field>
       <form className="fields" onSubmit={(e) => {
@@ -52,16 +89,17 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         void action.run(async()=>{await request('/menu-categories',b);form.reset();});
       }}><Field label="Tên nhóm món mới"><input name="name" required/></Field><button className="secondary" disabled={action.busy}>Thêm nhóm</button></form>
     </div>
-    <Grid columns={['Mã','Tên món','Nhóm','Giá bán','Trạng thái','']} rows={(menu?.value ?? []).map((item)=>[
+    <Grid columns={['Ảnh','Mã','Tên món','Nhóm','Giá bán','Trạng thái','']} rows={(menu?.value ?? []).map((item)=>[
+      item.image_url ? <img className="menu-thumb" src={item.image_url} alt={item.name}/> : '—',
       item.code,item.name,item.category,currency(item.sale_price),item.is_available ? 'Đang phục vụ' : 'Đã ngừng',
-      <button className="secondary" onClick={()=>setEdit(item)}>Sửa</button>,
+      <button className="secondary" onClick={()=>selectForEdit(item)}>Sửa</button>,
     ])}/>
     <form key={edit?.id ?? 'new'} className="fields" onSubmit={(e) => {
       e.preventDefault();const form=e.currentTarget;const b=formValues(form);
       void action.run(async () => {
         await request(edit ? `/menu-items/${edit.id}` : '/menu-items',
-          { ...b,is_available:b.is_available==='on',image_url:b.image_url || null },edit ? 'PATCH' : 'POST');
-        setEdit(null);form.reset();
+          { ...b,is_available:b.is_available==='on',image_url:imageUrl.trim() || null },edit ? 'PATCH' : 'POST');
+        selectForEdit(null);form.reset();
       });
     }}>
       <Field label="Mã món"><input name="code" defaultValue={edit?.code} required/></Field>
@@ -70,10 +108,15 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         {categories?.value?.map((category)=><option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
       <Field label="Giá bán (VNĐ)"><input name="sale_price" type="number" min="1" step="1" defaultValue={edit?.sale_price} required/></Field>
       <Field label="Mô tả"><input name="description" defaultValue={edit?.description ?? ''}/></Field>
-      <Field label="URL ảnh"><input type="url" name="image_url" defaultValue={edit?.image_url ?? ''}/></Field>
+      <Field label="Chọn ảnh món">
+        <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
+      </Field>
+      <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading}/></Field>
+      {previewSrc && <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>}
+      {uploading && <span className="muted">Đang tải ảnh lên...</span>}
       <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
-      <button disabled={action.busy}>{edit ? 'Lưu món' : 'Thêm món'}</button>
-      {edit && <button type="button" className="secondary" onClick={()=>setEdit(null)}>Đóng</button>}
+      <button disabled={action.busy || uploading}>{edit ? 'Lưu món' : 'Thêm món'}</button>
+      {edit && <button type="button" className="secondary" onClick={()=>selectForEdit(null)}>Đóng</button>}
     </form>
   </Panel>;
 }
