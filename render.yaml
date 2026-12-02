@@ -2,6 +2,7 @@ services:
   - type: web
     name: restohub-api
     runtime: node
+    plan: free
     buildCommand: npm ci --include=dev && npm run build:api
     startCommand: npm start
     healthCheckPath: /api/health
