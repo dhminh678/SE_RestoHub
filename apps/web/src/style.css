@@ -127,16 +127,6 @@ label > span {
   font-size: 1.22rem;
   font-weight: 800;
 }
-.brand-mark {
-  color: #20382d;
-  background: #d3e2b1;
-  width: 2.1rem;
-  height: 2.1rem;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 8px;
-  font-weight: 800;
-}
 .account small {
   color: #d6e6d3;
 }
@@ -378,6 +368,16 @@ th {
 .totals dd {
   margin: 0;
 }
+.brand-logo {
+  display: block;
+  width: 160px;
+  height: 48px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--paper);
+  object-fit: contain;
+}
+
 .login {
   min-height: 100dvh;
   display: grid;
@@ -388,8 +388,8 @@ th {
 }
 
 .login-card {
-  width: min(100%, 740px);
-  padding: clamp(24px, 5vw, 50px);
+  width: min(100%, 440px);
+  padding: clamp(24px, 5vw, 36px);
   border: 1px solid var(--line);
   border-radius: 24px;
   background: var(--paper);
@@ -398,106 +398,20 @@ th {
 
 .login-intro {
   display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 36px;
-  color: var(--ink);
-  font-size: 30px;
+  justify-content: center;
+  margin-bottom: 28px;
 }
 
-.login-intro strong > span {
-  color: inherit;
-}
-
-.login-intro .brand-mark {
-  width: 44px;
-  height: 44px;
-  color: #20382d;
-  background: #d3e2b1;
-  border-radius: 12px;
-  font-size: 25px;
+.login-logo {
+  display: block;
+  width: min(100%, 280px);
+  height: auto;
 }
 
 .login-card h1 {
   color: var(--ink);
   font-size: clamp(26px, 4vw, 34px);
   line-height: 1.2;
-}
-
-.login-subtitle {
-  margin-bottom: 28px;
-  color: var(--muted);
-  line-height: 1.6;
-}
-
-.login-roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.login-role {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) 12px;
-  align-items: center;
-  gap: 14px;
-  min-height: 124px;
-  padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  color: var(--ink);
-  background: var(--paper);
-  text-align: left;
-}
-
-.login-role:hover {
-  background: #e6eddf;
-  border-color: var(--green);
-  filter: none;
-}
-
-.login-role-badge {
-  display: grid;
-  place-items: center;
-  width: 54px;
-  height: 64px;
-  border-radius: 14px;
-  color: #20382d;
-  background: #d3e2b1;
-  font-size: 17px;
-}
-
-.login-role-copy {
-  display: grid;
-  gap: 8px;
-}
-
-.login-role-copy strong {
-  color: var(--ink);
-  line-height: 1.4;
-  font-size: 15px;
-}
-
-.login-role-copy small {
-  color: var(--muted);
-  line-height: 1.5;
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.login-role-arrow {
-  color: var(--muted);
-  font-size: 28px;
-  font-weight: 400;
-}
-
-.login-back {
-  min-height: 44px;
-  margin: -12px 0 16px;
-  padding: 8px 0;
-  color: var(--ink);
-  background: transparent;
-  text-align: left;
 }
 
 .login-card form {
@@ -531,29 +445,6 @@ th {
   .login-card {
     padding: 24px 20px;
     border-radius: 20px;
-  }
-
-  .login-intro {
-    margin-bottom: 28px;
-    font-size: 27px;
-  }
-
-  .login-roles {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .login-role {
-    min-height: 92px;
-    padding: 14px;
-  }
-
-  .login-role-badge {
-    height: 54px;
-  }
-
-  .login-subtitle {
-    margin-bottom: 22px;
   }
 }
 @media (max-width: 700px) {

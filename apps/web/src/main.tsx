@@ -56,146 +56,64 @@ function App() {
 }
 
 function Login({ signedIn }: { signedIn: (session: Session) => void }) {
-  const [selectedRole, setSelectedRole] = useState<Role | null>(null);
   const action = useAction(() => {});
-
-  const choices: {
-    code: Role;
-    label: string;
-    description: string;
-    badge: string;
-  }[] = [
-    {
-      code: "MANAGER",
-      label: "Quản lý",
-      description: "Tổng quan và vận hành quán",
-      badge: "QL",
-    },
-    {
-      code: "CASHIER",
-      label: "Thu ngân",
-      description: "Thanh toán và tra cứu hóa đơn",
-      badge: "TN",
-    },
-    {
-      code: "WAITER",
-      label: "Phục vụ",
-      description: "Sơ đồ bàn, gọi món và đặt bàn",
-      badge: "PV",
-    },
-    {
-      code: "CHEF",
-      label: "Bếp / Pha chế",
-      description: "Tiếp nhận và chế biến món",
-      badge: "BP",
-    },
-  ];
 
   return (
     <main className="login">
       <section className="login-card" aria-labelledby="login-title">
         <div className="login-intro">
-          <span className="brand-mark" aria-hidden="true">
-            R
-          </span>
-          <strong>
-            Resto<span>Hub</span>
-          </strong>
+          <img
+            className="login-logo"
+            src="/restohub_logo_horizontal_transparent.png"
+            alt="RestoHub"
+            width={1654}
+            height={460}
+          />
         </div>
 
-        {selectedRole === null ? (
-          <>
-            <h1 id="login-title">Chọn vai trò đăng nhập</h1>
+        <h1 id="login-title">Đăng nhập</h1>
+        <Feedback error={action.error} />
 
-            <p className="login-subtitle">
-              Chọn khu vực làm việc để tiếp tục vào hệ thống.
-            </p>
+        <form
+          aria-busy={action.busy}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const body = formValues(event.currentTarget);
 
-            <div className="login-roles" aria-label="Vai trò đăng nhập">
-              {choices.map((choice) => (
-                <button
-                  key={choice.code}
-                  type="button"
-                  className={`login-role login-role-${choice.code.toLowerCase()}`}
-                  onClick={() => setSelectedRole(choice.code)}
-                >
-                  <span className="login-role-badge" aria-hidden="true">
-                    {choice.badge}
-                  </span>
+            void action.run(async () => {
+              const session = await request<Session>("/auth/login", body);
+              signedIn(session);
+            });
+          }}
+        >
+          <Field label="Tên đăng nhập">
+            <input
+              name="username"
+              autoComplete="username"
+              required
+              maxLength={60}
+              autoFocus
+            />
+          </Field>
 
-                  <span className="login-role-copy">
-                    <strong>{choice.label}</strong>
-                    <small>{choice.description}</small>
-                  </span>
+          <Field label="Mật khẩu">
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              maxLength={72}
+            />
+          </Field>
 
-                  <span className="login-role-arrow" aria-hidden="true">
-                    ›
-                  </span>
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="login-back"
-              disabled={action.busy}
-              onClick={() => setSelectedRole(null)}
-            >
-              ← Chọn vai trò khác
-            </button>
-
-            <h1 id="login-title">Đăng nhập</h1>
-
-            <p className="login-subtitle">Khu vực {roles[selectedRole]}</p>
-
-            <Feedback error={action.error} />
-
-            <form
-              aria-busy={action.busy}
-              onSubmit={(event) => {
-                event.preventDefault();
-
-                const body = formValues(event.currentTarget);
-
-                void action.run(async () => {
-                  const session = await request<Session>("/auth/login", body);
-
-                  signedIn(session);
-                });
-              }}
-            >
-              <Field label="Tên đăng nhập">
-                <input
-                  name="username"
-                  autoComplete="username"
-                  required
-                  maxLength={60}
-                  autoFocus
-                />
-              </Field>
-
-              <Field label="Mật khẩu">
-                <input
-                  name="password"
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  maxLength={72}
-                />
-              </Field>
-
-              <button
-                type="submit"
-                className="login-submit"
-                disabled={action.busy}
-              >
-                {action.busy ? "Đang đăng nhập…" : "Đăng nhập"}
-              </button>
-            </form>
-          </>
-        )}
+          <button
+            type="submit"
+            className="login-submit"
+            disabled={action.busy}
+          >
+            {action.busy ? "Đang đăng nhập…" : "Đăng nhập"}
+          </button>
+        </form>
       </section>
     </main>
   );
@@ -259,10 +177,13 @@ function Workspace({
     <>
       <header className="topbar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            R
-          </span>{" "}
-          RestoHub
+          <img
+            className="brand-logo"
+            src="/restohub_logo_horizontal_transparent.png"
+            alt="RestoHub"
+            width={1654}
+            height={460}
+          />
         </div>
         <div className="account">
           <span>
