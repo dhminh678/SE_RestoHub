@@ -143,6 +143,20 @@ test('Login UI · form, vai trò từ API và vòng đời phiên', async (t) =>
     });
   }
 
+  await t.test('Quản lý vẫn mở được Mã giảm giá sau khi đồng bộ main', async () => {
+    await mount();
+    await submit('manager');
+    await expectWorkspace('MANAGER', 'Quản lý', 'Tổng quan');
+    const vouchers = [...container.querySelectorAll<HTMLButtonElement>('nav button')].find((button) => button.textContent === 'Mã giảm giá');
+    assert.ok(vouchers, 'The voucher navigation from main must be retained');
+    await act(async () => vouchers.click());
+    await waitFor(() => container.textContent?.includes('Chưa có mã giảm giá nào.') === true,
+      'The voucher screen must load through the real API');
+    assert.equal(container.querySelector('.page-heading h1')?.textContent, 'Mã giảm giá');
+    assert.ok(container.querySelector('input[name="code"]'));
+    await unmount();
+  });
+
   await t.test('sai mật khẩu hiển thị lỗi, giữ nội dung form và không tạo session', async () => {
     await mount();
     await submit('manager', 'wrong-password-123');

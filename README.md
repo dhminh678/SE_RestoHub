@@ -37,7 +37,7 @@ Dùng khi muốn xem nhanh giao diện và luồng liên vai trò bằng cơ s�
 npm run demo
 ```
 
-Mở [giao diện cục bộ](http://localhost:5173). Các tài khoản dùng thử gồm `manager`, `waiter`, `chef`, `cashier` với mật khẩu chung `password123456` (kèm dữ liệu mẫu bàn `B01`–`B04`, thực đơn, nguyên liệu và voucher `SALE10`).
+Mở [giao diện cục bộ](http://localhost:5173). Các tài khoản dùng thử gồm `manager`, `waiter`, `chef`, `cashier` với mật khẩu chung ngẫu nhiên được in trong terminal khi chạy lệnh (kèm dữ liệu mẫu bàn `B01`–`B04`, thực đơn, nguyên liệu và voucher `SALE10`).
 
 ### Cách 2: Chạy đầy đủ với PostgreSQL 16
 

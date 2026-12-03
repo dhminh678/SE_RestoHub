@@ -97,3 +97,15 @@ export type Report = {
   series: { period: string; revenue: string; invoices: number }[];
   top_items: { item_name: string; quantity: string }[];
 };
+
+export type DiscountType = 'FIXED' | 'PERCENT';
+export type Voucher = {
+  id: string;
+  code: string;
+  discount_type: DiscountType;
+  discount_value: string;
+  min_subtotal: string;
+  valid_from: string;
+  valid_until: string;
+  is_active: boolean;
+};

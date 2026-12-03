@@ -1,48 +1,50 @@
+---
 name: Bug Report
 about: Báo lỗi phát sinh trong quá trình phát triển hoặc kiểm thử RestoHub
 title: "[BUG] "
 labels: bug
 assignees: ""
+---
 
-1. Mô tả lỗi
+## 1. Mô tả lỗi
 
 Mô tả ngắn gọn lỗi đang gặp phải và tác động đến luồng vận hành.
 
-2. Vai trò & khu vực xảy ra lỗi
+## 2. Vai trò & khu vực xảy ra lỗi
 
 Vai trò:
 
-[ ] Quản lý (Admin)
+- [ ] Quản lý (Admin)
 
-[ ] Phục vụ (Service)
+- [ ] Phục vụ (Service)
 
-[ ] Bếp / Pha chế (Kitchen / KDS)
+- [ ] Bếp / Pha chế (Kitchen / KDS)
 
-[ ] Thu ngân (Cashier)
+- [ ] Thu ngân (Cashier)
 
-[ ] Kho (Inventory)
+- [ ] Kho (Inventory)
 
 Thành phần liên quan:
 
-[ ] Frontend (apps/web)
+- [ ] Frontend (apps/web)
 
-[ ] Backend API / Socket.IO (apps/api)
+- [ ] Backend API / Socket.IO (apps/api)
 
-[ ] Cơ sở dữ liệu / Migration (db/migrations, scripts/)
+- [ ] Cơ sở dữ liệu / Migration (db/migrations, scripts/)
 
-[ ] Kiểm thử / CI (tests/, GitHub Actions)
+- [ ] Kiểm thử / CI (tests/, GitHub Actions)
 
-3. Các bước tái hiện (Steps to Reproduce)
+## 3. Các bước tái hiện (Steps to Reproduce)
 
 1.
 
-4. Kết quả mong đợi vs. Thực tế
+## 4. Kết quả mong đợi vs. Thực tế
 
 Mong đợi:
 
 Thực tế:
 
-5. Môi trường & Log lỗi
+## 5. Môi trường & Log lỗi
 
 Môi trường: Local (Docker PostgreSQL / PGlite) / Render / Vercel
 
