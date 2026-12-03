@@ -73,25 +73,46 @@ async function compressMenuImage(input: Buffer): Promise<{ buffer: Buffer; conte
 }
 
 function createDefaultStore(): MenuImageStore {
+  const isProduction = process.env.NODE_ENV === 'production';
   const rawSupabaseUrl = process.env.SUPABASE_URL?.trim();
-  const supabaseUrl = rawSupabaseUrl ? new URL(rawSupabaseUrl).origin : undefined;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   const bucket = process.env.SUPABASE_STORAGE_BUCKET?.trim() || 'menu-images';
+
+  let supabaseUrl: string | undefined;
+  if (rawSupabaseUrl) {
+    try {
+      const parsed = new URL(rawSupabaseUrl);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('Invalid protocol');
+      supabaseUrl = parsed.origin;
+    } catch {
+      throw new HttpError(500, 'Cấu hình lưu trữ ảnh chưa hợp lệ');
+    }
+  }
+
+  if (isProduction && (!supabaseUrl || !serviceKey)) {
+    throw new HttpError(503, 'Chưa cấu hình dịch vụ lưu trữ ảnh cho môi trường production');
+  }
 
   if (supabaseUrl && serviceKey) {
     return async ({ buffer, contentType, filename }) => {
       const encodedBucket = encodeURIComponent(bucket);
       const objectPath = encodeURIComponent(filename);
-      const response = await fetch(`${supabaseUrl}/storage/v1/object/${encodedBucket}/${objectPath}`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${serviceKey}`,
-          apikey: serviceKey,
-          'Content-Type': contentType,
-          'x-upsert': 'false',
-        },
-        body: new Uint8Array(buffer),
-      });
+      let response: globalThis.Response;
+      try {
+        response = await fetch(`${supabaseUrl}/storage/v1/object/${encodedBucket}/${objectPath}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serviceKey}`,
+            apikey: serviceKey,
+            'Content-Type': contentType,
+            'x-upsert': 'false',
+          },
+          body: new Uint8Array(buffer),
+        });
+      } catch (error) {
+        console.error({ message: 'Supabase storage request error', name: error instanceof Error ? error.name : 'Error' });
+        throw new HttpError(502, 'Không thể lưu ảnh lên máy chủ lưu trữ');
+      }
       if (!response.ok) {
         console.error({ message: 'Supabase storage upload failed', status: response.status });
         throw new HttpError(502, 'Không thể lưu ảnh lên máy chủ lưu trữ');

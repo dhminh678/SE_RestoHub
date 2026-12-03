@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { unlink } from 'node:fs/promises';
+import { readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import sharp from 'sharp';
+import { HttpError } from '../apps/api/src/http.js';
 import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
 import { setupTestApp } from './support.js';
 
@@ -160,7 +161,7 @@ test('Catalog · tải lên, nén ảnh món ăn, phân quyền và giữ ảnh 
     image_url: oldUrl,
   });
 
-  // Mô phỏng sửa món khi chưa đổi ảnh (upload lỗi không cập nhật image_url)
+  // Cập nhật thông tin khác của món mà không gửi image_url vẫn giữ nguyên ảnh cũ
   const kept = await api(`/menu-items/${dish.id}`, 200, managerToken, { name: 'Tôm hấp bia' }, 'PATCH');
   assert.equal(kept.image_url, oldUrl);
 
@@ -169,6 +170,118 @@ test('Catalog · tải lên, nén ảnh món ăn, phân quyền và giữ ảnh 
   assert.equal(updated.image_url, image_url);
   const list = await api('/menu-items?q=HS01', 200, waiterToken);
   assert.equal(list[0].image_url, image_url);
+});
+
+test('Catalog · storage adapter thành công và thất bại không làm mất ảnh cũ', async (t) => {
+  let shouldFail = false;
+  let receivedContentType = '';
+  let receivedBytes = 0;
+  const { api, base, login } = await setupTestApp(t, {
+    menuImageStore: async ({ buffer, contentType, filename }) => {
+      receivedContentType = contentType;
+      receivedBytes = buffer.length;
+      if (shouldFail) throw new HttpError(502, 'Không thể lưu ảnh lên máy chủ lưu trữ');
+      return `https://cdn.example.com/menu-images/${filename}`;
+    },
+  });
+  const managerToken = await login('manager');
+
+  const png = await sharp({
+    create: { width: 400, height: 300, channels: 3, background: { r: 80, g: 160, b: 120 } },
+  }).png().toBuffer();
+
+  const upload = async () => {
+    const form = new FormData();
+    form.append('image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'dish.png');
+    return fetch(`${base}/api/menu-images`, {
+      method: 'POST',
+      body: form,
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+  };
+
+  // Adapter thành công: nhận buffer WebP <= 2 MB và trả URL từ storage adapter
+  const okRes = await upload();
+  assert.equal(okRes.status, 201);
+  assert.equal(receivedContentType, 'image/webp');
+  assert.ok(receivedBytes > 0 && receivedBytes <= 2 * 1024 * 1024);
+  const okBody = (await okRes.json()) as { image_url: string };
+  assert.ok(okBody.image_url.startsWith('https://cdn.example.com/menu-images/'));
+
+  // Món đã có ảnh cũ: khi storage upload thất bại, endpoint trả lỗi và ảnh cũ của món vẫn nguyên vẹn
+  const cat = await api('/menu-categories', 201, managerToken, { name: 'Lẩu' });
+  const oldUrl = 'https://cdn.example.com/menu-images/existing.webp';
+  const dish = await api('/menu-items', 201, managerToken, {
+    code: 'LAU01',
+    name: 'Lẩu thái',
+    category_id: cat.id,
+    sale_price: '250000',
+    image_url: oldUrl,
+  });
+
+  shouldFail = true;
+  const failRes = await upload();
+  assert.equal(failRes.status, 502);
+  const failBody = (await failRes.json()) as { error: string };
+  assert.equal(failBody.error, 'Không thể lưu ảnh lên máy chủ lưu trữ');
+
+  const items = await api('/menu-items?q=LAU01', 200, managerToken);
+  assert.equal(items[0].image_url, oldUrl);
+});
+
+test('Catalog · production thiếu cấu hình Supabase không fallback local', async (t) => {
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET,
+  };
+  t.after(() => {
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const { base, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const png = await sharp({
+    create: { width: 200, height: 200, channels: 3, background: { r: 200, g: 50, b: 50 } },
+  }).png().toBuffer();
+
+  const upload = async () => {
+    const form = new FormData();
+    form.append('image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'prod.png');
+    return fetch(`${base}/api/menu-images`, {
+      method: 'POST',
+      body: form,
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+  };
+
+  const countLocalFiles = async () => {
+    try {
+      return (await readdir(LOCAL_MENU_UPLOAD_DIR)).length;
+    } catch {
+      return 0;
+    }
+  };
+  const beforeCount = await countLocalFiles();
+
+  // Production thiếu toàn bộ cấu hình Supabase -> 503 và không tạo file local
+  process.env.NODE_ENV = 'production';
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const missingAll = await upload();
+  assert.equal(missingAll.status, 503);
+  assert.equal(await countLocalFiles(), beforeCount);
+
+  // Production thiếu một phần cấu hình (chỉ có URL, thiếu service-role key) -> 503 và không tạo file local
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const missingKey = await upload();
+  assert.equal(missingKey.status, 503);
+  assert.equal(await countLocalFiles(), beforeCount);
 });
 
 test('Catalog · FR-MENU-01 món tạm ngưng không gọi mới được nhưng giữ nguyên hóa đơn cũ', async (t) => {
