@@ -102,3 +102,53 @@ test('Reports · phân quyền, validate kỳ báo cáo và múi giờ Asia/Ho_C
   assert.equal(monthly.series.length, 1);
   assert.equal(monthly.series[0].period, '2026-05-01');
 });
+
+test('Reports · thống kê khung giờ cao điểm theo giờ Việt Nam, kỳ rỗng và giới hạn 365 ngày', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const chefToken = await login('chef');
+  const cashierToken = await login('cashier');
+
+  await api('/reports/peak-hours?from=2026-05-01&to=2026-05-02', 403, waiterToken);
+  await api('/reports/peak-hours?from=2026-05-01&to=2026-05-02', 403, chefToken);
+  await api('/reports/peak-hours?from=2026-05-01&to=2026-05-02', 403, cashierToken);
+
+  // Khoảng ngày sai hoặc vượt giới hạn 365 ngày -> 400
+  await api('/reports/peak-hours?from=2026-05-02&to=2026-05-02', 400, managerToken);
+  await api('/reports/peak-hours?from=2026-05-05&to=2026-05-01', 400, managerToken);
+  await api('/reports/peak-hours?from=2025-01-01&to=2026-01-02', 400, managerToken);
+
+  // Kỳ rỗng trả đủ 24 khung giờ với visits = 0
+  const empty = await api('/reports/peak-hours?from=2026-06-01&to=2026-06-02', 200, managerToken);
+  assert.equal(empty.timezone, 'Asia/Ho_Chi_Minh');
+  assert.equal(empty.unit, 'lượt phục vụ');
+  assert.equal(empty.hours.length, 24);
+  assert.ok(empty.hours.every((h: { hour: number; visits: number }, idx: number) => h.hour === idx && h.visits === 0));
+
+  const table = await api('/tables', 201, managerToken, { table_number: 'B01', capacity: 4 });
+  const waiter = await api('/auth/me', 200, waiterToken);
+
+  for (const openedAt of [
+    '2026-05-01T05:15:00Z', // 12:15+07 -> 2026-05-01 giờ 12
+    '2026-05-01T05:45:00Z', // 12:45+07 -> 2026-05-01 giờ 12
+    '2026-05-01T16:59:59Z', // 23:59:59+07 -> 2026-05-01 giờ 23
+    '2026-05-01T17:00:00Z', // 00:00:00+07 -> 2026-05-02 giờ 0
+  ]) {
+    await db.query(
+      'INSERT INTO table_visits(table_id, guest_count, opened_by, opened_at, closed_at) VALUES($1, 2, $2, $3, $3)',
+      [table.id, waiter.id, openedAt],
+    );
+  }
+
+  const day1 = await api('/reports/peak-hours?from=2026-05-01&to=2026-05-02', 200, managerToken);
+  assert.equal(day1.hours.length, 24);
+  assert.equal(day1.hours[0].visits, 0);
+  assert.equal(day1.hours[12].visits, 2);
+  assert.equal(day1.hours[23].visits, 1);
+
+  const bothDays = await api('/reports/peak-hours?from=2026-05-01&to=2026-05-03', 200, managerToken);
+  assert.equal(bothDays.hours[0].visits, 1);
+  assert.equal(bothDays.hours[12].visits, 2);
+  assert.equal(bothDays.hours[23].visits, 1);
+});

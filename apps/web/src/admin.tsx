@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { currency,request,useData } from './api';
-import type { Employee,MenuCategory,MenuDetails,Report,Role } from './types';
+import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
@@ -83,10 +83,14 @@ const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400
 export function Reports({refresh}:ScreenProps) {
   const [filter,setFilter]=useState({ from:vietnamDate(0),to:vietnamDate(1),group:'day' });
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
+  const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({ from:filter.from,to:filter.to })}`,refresh);
   const report=data?.value;
+  const peakHours=peakHoursData?.value;
   const max=report?.series.reduce((m,item)=>Math.max(m,Number(item.revenue)),1) ?? 1;
+  const maxVisits=peakHours?.hours.reduce((m,item)=>Math.max(m,item.visits),1) ?? 1;
+  const totalVisits=peakHours?.hours.reduce((sum,item)=>sum+item.visits,0) ?? 0;
   return <>
-    <Panel title="Kỳ báo cáo"><Feedback error={data?.error}/>
+    <Panel title="Kỳ báo cáo"><Feedback error={data?.error ?? peakHoursData?.error}/>
       <form className="fields" onSubmit={(e)=>{e.preventDefault();const b=formValues(e.currentTarget);setFilter({from:b.from,to:b.to,group:b.group});}}>
         <Field label="Từ ngày"><input type="date" name="from" defaultValue={filter.from} required/></Field>
         <Field label="Đến trước ngày"><input type="date" name="to" defaultValue={filter.to} required/></Field>
@@ -106,5 +110,17 @@ export function Reports({refresh}:ScreenProps) {
       </Panel>
       <Panel title="Món bán chạy"><Grid columns={['Món','Số suất']} rows={report.top_items.map((item)=>[item.item_name,item.quantity])}/></Panel>
     </>}
+    {peakHours && <Panel title="Khung giờ cao điểm (Giờ Việt Nam · Asia/Ho_Chi_Minh)">
+      <p className="muted">Đơn vị: {peakHours.unit}{totalVisits === 0 ? ' · Không có lượt phục vụ trong kỳ đã chọn.' : ''}</p>
+      <Grid columns={['Khung giờ','Lượt phục vụ','Biểu đồ']} rows={peakHours.hours.map((item)=>{
+        const hh=String(item.hour).padStart(2,'0');
+        return [
+          `${hh}:00–${hh}:59`,
+          item.visits,
+          <div className="bar-value"><span className="bar" aria-hidden="true" style={{width:`${item.visits===0 ? 0 : 100*item.visits/maxVisits}%`}}/>
+          <span>{item.visits} lượt</span></div>,
+        ];
+      })}/>
+    </Panel>}
   </>;
 }

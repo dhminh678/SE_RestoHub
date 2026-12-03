@@ -97,3 +97,12 @@ export type Report = {
   series: { period: string; revenue: string; invoices: number }[];
   top_items: { item_name: string; quantity: string }[];
 };
+
+export type PeakHourPoint = { hour: number; visits: number };
+export type PeakHoursReport = {
+  from: string;
+  to: string;
+  timezone: string;
+  unit: string;
+  hours: PeakHourPoint[];
+};
