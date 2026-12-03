@@ -84,6 +84,8 @@ npm test
 
 `npm test` chạy toàn bộ `tests/*.test.ts` bằng `node --import tsx --test`, gồm kiểm thử tổng thể (`workflow.test.ts`) và các bộ kiểm thử tách theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`).
 
+Kiểm thử giao diện đăng nhập nằm trong `tests/login-ui.test.ts` và cũng chạy trong `npm test`/CI. Để chạy riêng, dùng `npm run test:login-ui`. Bộ test dùng JSDOM để thao tác form React và API thật từ `setupTestApp`, kiểm tra bốn role, sai mật khẩu, role do backend trả về, khởi tạo lại ứng dụng với session còn lưu, đăng xuất và việc không tự focus ô nhập. Kiểm thử DOM không thay thế việc kiểm tra bố cục và bàn phím trên thiết bị thật.
+
 Mặc định kiểm thử dùng PostgreSQL nhúng PGlite để chạy migration và luồng tích hợp. GitHub Actions chạy cùng bộ kiểm thử trên dịch vụ PostgreSQL 16 được tạo mới. Để chạy với PostgreSQL riêng, tạo **cơ sở dữ liệu kiểm thử trống**, chạy migration với `DATABASE_URL` trỏ vào đó rồi đặt `TEST_DATABASE_URL` cùng giá trị khi chạy `npm test` (`tests/support.ts` tự tạo và dọn schema riêng cho từng tệp test để tránh xung đột).
 
 ## Triển khai
