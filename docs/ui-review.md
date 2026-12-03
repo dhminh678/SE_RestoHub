@@ -1,6 +1,6 @@
 # Đối chiếu UI RH-04 — Issue #5
 
-Bản sửa này áp dụng trên commit `adfd8d94ca21bab4d32c424d53379b87a5ab37fa` của PR #17.
+Phần UI theo prototype đã được commit và push vào PR #17 tại `de40106d2ddabdeb19989a0d4f4a322512e3d741`. Tài liệu mô tả phần đang được review; không phải gói UI chỉ có Login hoặc đang chờ áp dụng.
 Nguồn yêu cầu là mục 5.1–5.2 trong `docs/analysis.md` và review RH-04 của nhóm trưởng tại PR #17, review `6167790032`.
 
 ## Chuẩn thiết kế
@@ -33,22 +33,36 @@ Bố cục, vị trí logo, navigation, thứ bậc chữ, card, tab và bảng 
 
 Các điểm này vẫn cần reviewer xác nhận; không coi ảnh chụp hoặc kết quả CI là quyết định chấp nhận thay nhóm.
 
+## Phạm vi với Issue #8 và #11
+
+- PR #17 hoàn thiện bố cục/UI, các trạng thái tải/rỗng/lỗi và hiển thị thời gian chờ cơ bản lấy từ `sent_at`. Việc này không có nghĩa đã hoàn thành Issue #8.
+- Issue #8 tiếp tục theo dõi bộ đếm/thời gian chờ đầy đủ, âm báo tối đa một lần cho mỗi đơn mới, tự đưa đơn mới vào vùng nhìn và đồng bộ hàng đợi sau reconnect.
+- Issue #11 tiếp tục theo dõi phương án máy in/bản xem trước, khổ giấy và các ca hủy hộp thoại, mất kết nối, hết giấy hoặc in lại. PR #17 giữ thao tác in cơ bản từ hóa đơn đã lưu.
+
+## Sửa P2 — Empty của KDS
+
+Khi toàn bộ queue rỗng, chỉ hiển thị thông báo chung “Chưa có món chờ xử lý.” từ `DataState`; giữ ba cột và số lượng nhưng không lặp “Chưa có món.” trong từng cột.
+Khi queue có dữ liệu, cột không có món vẫn hiển thị Empty riêng; bộ lọc nhóm món vẫn hoạt động.
+Hai test hồi quy kiểm tra queue rỗng, cột rỗng khi queue có dữ liệu và trường hợp lọc nhóm không có món.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
-- `npm test` với PostgreSQL 16.16 thật: 45/45 đạt; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Cổng 24678 được chiếm có chủ đích, không phát sinh lỗi Vite WebSocket.
+- `npm test` với PostgreSQL 16.16 thật trên Linux: 47/47 đạt sau khi thêm hai test KDS; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Cổng 24678 được chiếm có chủ đích, không phát sinh lỗi Vite WebSocket.
 - Có kiểm tra thêm công suất bàn thật và hiển thị dòng món/tạm tính trước báo giá; xác nhận thanh toán vẫn bị khóa khi chưa có báo giá.
 - Chromium với API thật và PGlite riêng: 6 màn hình ở kích thước mục tiêu; Login tại 1440/1024/390; các màn Inventory/KDS/POS ở 390; không tràn ngang toàn trang, không lỗi JavaScript chưa xử lý, thanh Gửi bếp không đè navigation.
-- Windows: đã áp dụng bản vá và chạy lại check, build, 45/45 test PostgreSQL 16.16 và npm audit thành công; chi tiết bằng chứng ở phần xác nhận bên dưới. Chưa thử bàn phím ảo Android/iOS thật.
+- Windows: bản UI `de40106` đã đạt 45/45 test PostgreSQL 16.16 và npm audit; bằng chứng lịch sử ở phần bên dưới.
+- Windows (bản sửa P2): 47/47 test đạt trên PostgreSQL 16.16.
+- Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 
 Các ảnh trong `windows/`, `final/` và các PNG ở thư mục issue5 gốc là bằng chứng các vòng trước. Ảnh hiện hành của bản sửa theo prototype nằm trong `prototype/`.
 
 Giữ `Refs #5`; chỉ chuyển `Closes #5` khi nhóm trưởng đã duyệt đối chiếu.
 
-## Xác nhận bản prototype trên Windows — 04/12/2026
+## Xác nhận bản prototype trên Windows — de40106, 04/12/2026
 
-Trung đã áp dụng bản vá trên nhánh `feat/5-login-layout`, base `adfd8d9`, và cung cấp output kiểm tra trực tiếp:
+Đây là lần xác nhận UI trước bản sửa P2 Empty. Trung đã áp dụng bản vá trên nhánh `feat/5-login-layout`, base `adfd8d9`, sau đó commit thành `de40106`, và cung cấp output kiểm tra trực tiếp:
 
 - `npm run check`: đạt.
 - `npm run build`: đạt, 71 module; CSS `index-B8XcPGBx.css`, JS `index-DWgCDLye.js`.
@@ -64,7 +78,7 @@ Trung đã áp dụng bản vá trên nhánh `feat/5-login-layout`, base `adfd8d
 | Quản lý — 1440×900 | [Dashboard](screenshots/issue5/prototype/windows/manager-dashboard.webp) | Header trắng, sidebar có logo/tài khoản, 4 KPI; doanh thu 160.000đ, 1 hóa đơn, bình quân 160.000đ, 1/4 bàn và 25% công suất; biểu đồ và món bán chạy. |
 | Thu ngân — 1440×900 | [POS](screenshots/issue5/prototype/windows/cashier-pos.webp) | Navigation trong header, danh sách bàn trái và chi tiết phải; B01 có Bò lúc lắc 95.000đ. Đây là trạng thái tạm tính trước báo giá, nút xác nhận bị khóa đúng trạng thái. |
 | Phục vụ — 390×844 | [Sơ đồ bàn](screenshots/issue5/prototype/windows/waiter-tables.webp) | Header, bộ lọc, 2 cột thẻ bàn và navigation dưới; 4 bàn Trống; có thông báo món đã xong và xác nhận chuyển bàn về Trống. |
-| Bếp — 1024×768 | [KDS rỗng](screenshots/issue5/prototype/windows/kitchen-empty.webp) | Header kết nối, nút xuất kho, tab phân hệ, nhóm món và 3 cột trạng thái. Ảnh này chỉ chứng minh trạng thái rỗng; ảnh có thẻ món nằm ở bộ ảnh Chromium phía trên. |
+| Bếp — 1024×768 | [KDS rỗng](screenshots/issue5/prototype/windows/kitchen-empty.webp) | Header kết nối, nút xuất kho, tab phân hệ, nhóm món và 3 cột trạng thái. Ảnh chụp trước bản sửa P2 Empty, chỉ ghi lại bố cục cũ; số lượng thông báo sau sửa được kiểm tra bằng hai test hồi quy. Ảnh có thẻ món nằm ở bộ ảnh Chromium phía trên. |
 
 Kích thước trong tên ảnh là viewport do người dùng cung cấp; số pixel tệp ảnh có thể khác do tỉ lệ hiển thị. Các ảnh được chụp tại các thời điểm khác nhau trong demo nên không dùng để đối soát số bàn/doanh thu giữa các ảnh.
 

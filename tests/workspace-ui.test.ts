@@ -193,6 +193,41 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.unmount();
   });
 
+  await t.test('KDS queue rỗng chỉ có một thông báo chung, không lặp trong ba cột',async()=>{
+    await ui.mount(f.sessions.chef,async(request)=>request.url.pathname==='/api/kitchen/queue'
+      ? Response.json([]) : request.next());
+    await ui.waitFor(()=>ui.container.querySelector('.kds-panel > .empty')?.textContent==='Chưa có món chờ xử lý.');
+    assert.equal(ui.container.querySelectorAll('.kds-column').length,3);
+    assert.equal(ui.container.querySelectorAll('.kds-panel > .empty').length,1);
+    assert.equal(ui.container.querySelectorAll('.kds-column .empty').length,0);
+    assert.equal(ui.container.querySelectorAll('.kitchen-item').length,0);
+    await ui.unmount();
+  });
+
+  await t.test('KDS queue có dữ liệu vẫn hiển thị Empty cho cột trống và khi lọc nhóm không có món',async()=>{
+    ui.intercept(undefined);
+    let queue:any[]=[],menu:any[]=[];
+    await ui.act(async()=>{
+      queue=await ui.api('/kitchen/queue',200,chef);
+      menu=await ui.api('/menu-items',200,chef);
+    });
+    const item=queue.find((entry)=>['QUEUED','COOKING','DONE'].includes(entry.status));assert.ok(item);
+    await ui.mount(f.sessions.chef,async(request)=>request.url.pathname==='/api/kitchen/queue'
+      ? Response.json([item]) : request.next());
+    await ui.waitFor(()=>ui.container.querySelectorAll('.kitchen-item').length===1);
+    assert.equal(ui.container.querySelectorAll('.kds-panel > .empty').length,0);
+    assert.equal(ui.container.querySelectorAll(`.kds-column.${item.status.toLowerCase()} .empty`).length,0);
+    assert.equal(ui.container.querySelectorAll('.kds-column .empty').length,2);
+    const categoryId=menu.find((dish)=>dish.id===item.menu_item_id)?.category_id;assert.ok(categoryId);
+    const other=[f.main,f.drinks].find((category)=>category.id!==categoryId)!;
+    await ui.waitFor(()=>[...ui.container.querySelectorAll('.filter-chip')].some((button)=>button.textContent===other.name));
+    await ui.click(other.name);
+    assert.equal(ui.container.querySelectorAll('.kitchen-item').length,0);
+    assert.equal(ui.container.querySelectorAll('.kds-column .empty').length,3);
+    assert.equal(ui.container.querySelectorAll('.kds-panel > .empty').length,0);
+    await ui.unmount();
+  });
+
   await t.test('phiên bị thu hồi quay lại đăng nhập và giải thích lý do',async()=>{
     await ui.mount(f.sessions.manager);await ui.waitFor(()=>ui.container.querySelector('.metrics')!==null);
     await ui.act(async()=>{await ui.api('/auth/logout',204,manager,{});});

@@ -44,7 +44,7 @@ export function Kitchen({refresh,reload}: ScreenProps) {
           <header className="kds-column-heading"><h3><span className="kds-column-icon"><Icon name={column.icon}/></span>{column.label}</h3>
             <span className="tag" title={`${new Set(items.map((item)=>item.order_id)).size} phiếu · ${items.length} dòng món`}>{items.length}</span></header>
           <div className="kds-column-items">
-            {queue?.value && !items.length && <p className="empty">Chưa có món.</p>}
+            {(queue?.value?.length ?? 0)>0 && !items.length && <p className="empty">Chưa có món.</p>}
             {items.map((item)=>{
               const minutes=item.sent_at ? Math.max(0,Math.floor((now-Date.parse(item.sent_at))/60_000)) : null;
               const image=dishFor(item)?.image_url;
