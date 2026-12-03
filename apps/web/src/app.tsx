@@ -7,42 +7,50 @@ import { Inventory } from "./inventory";
 import { Kitchen } from "./kitchen";
 import { Service } from "./service";
 import { Vouchers } from "./vouchers";
+import { Icon, type IconName } from "./icons";
 import type { Role, Session } from "./types";
-import { Feedback, Field, formValues, useAction, type ScreenProps } from "./ui";
+import { Feedback, Field, formValues, Panel, useAction, type ScreenProps } from "./ui";
 
 const views: Record<
   Role,
-  { label: string; render: (props: ScreenProps) => React.ReactNode }[]
+  { label: string; icon: IconName; render: (props: ScreenProps & {profile:React.ReactNode}) => React.ReactNode }[]
 > = {
   MANAGER: [
-    { label: "Tổng quan", render: (p) => <Reports {...p} /> },
-    { label: "Thực đơn", render: (p) => <MenuAdmin {...p} /> },
-    { label: "Mã giảm giá", render: (p) => <Vouchers {...p} /> },
-    { label: "Bàn và đặt chỗ", render: (p) => <Service {...p} manage /> },
-    { label: "Kho nguyên liệu", render: (p) => <Inventory {...p} manage /> },
-    { label: "Nhân viên", render: (p) => <Staff {...p} /> },
+    { label: "Tổng quan", icon: "overview", render: (p) => <Reports {...p} /> },
+    { label: "Thực đơn", icon: "menu", render: (p) => <MenuAdmin {...p} /> },
+    { label: "Mã giảm giá", icon: "cashier", render: (p) => <Vouchers {...p} /> },
+    { label: "Bàn và đặt chỗ", icon: "tables", render: (p) => <Service {...p} manage /> },
+    { label: "Kho nguyên liệu", icon: "inventory", render: (p) => <Inventory {...p} manage /> },
+    { label: "Nhân viên", icon: "staff", render: (p) => <Staff {...p} /> },
   ],
-  WAITER: [{ label: "Bàn và ghi món", render: (p) => <Service {...p} /> }],
+  WAITER: [{ label: "Bàn và ghi món", icon: "tables", render: (p) => <Service {...p} profile={p.profile} /> }],
   CHEF: [
-    { label: "Màn hình bếp", render: (p) => <Kitchen {...p} /> },
-    { label: "Kho bếp", render: (p) => <Inventory {...p} manage={false} /> },
+    { label: "Màn hình bếp", icon: "kitchen", render: (p) => <Kitchen {...p} /> },
+    { label: "Kho bếp", icon: "inventory", render: (p) => <Inventory {...p} manage={false} /> },
   ],
-  CASHIER: [{ label: "Thu ngân", render: (p) => <Cashier {...p} /> }],
+  CASHIER: [{ label: "Thu ngân", icon: "cashier", render: (p) => <Cashier {...p} /> }],
 };
 
 export function App() {
   const [session, setSession] = useState(getSession);
+  const [notice, setNotice] = useState("");
   const logout = useCallback(() => {
     sessionStorage.removeItem("restohub.session");
     setSession(null);
+    setNotice("");
   }, []);
   useEffect(() => {
-    window.addEventListener("restohub.expired", logout);
-    return () => window.removeEventListener("restohub.expired", logout);
+    const expired = () => {
+      logout();
+      setNotice("Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.");
+    };
+    window.addEventListener("restohub.expired", expired);
+    return () => window.removeEventListener("restohub.expired", expired);
   }, [logout]);
   if (!session)
     return (
       <Login
+        notice={notice}
         signedIn={(newSession) => {
           sessionStorage.setItem(
             "restohub.session",
@@ -55,7 +63,7 @@ export function App() {
   return <Workspace key={session.user.id} session={session} logout={logout} />;
 }
 
-function Login({ signedIn }: { signedIn: (session: Session) => void }) {
+function Login({ signedIn, notice }: { signedIn: (session: Session) => void; notice?: string }) {
   const action = useAction(() => {});
 
   return (
@@ -72,7 +80,7 @@ function Login({ signedIn }: { signedIn: (session: Session) => void }) {
         </div>
 
         <h1 id="login-title">Đăng nhập</h1>
-        <Feedback error={action.error} />
+        <Feedback error={action.error || notice} />
 
         <form
           aria-busy={action.busy}
@@ -172,6 +180,12 @@ function Workspace({
     };
   }, [session.token, reload, role]);
   const pages = views[role];
+  const signOut=()=>void action.run(async()=>{await request('/auth/logout',{});logout();});
+  const profile=<Panel title="Tài khoản của tôi">
+    <dl className="account-details"><div><dt>Họ tên</dt><dd>{session.user.full_name}</dd></div>
+      <div><dt>Vai trò</dt><dd>{roles[role]}</dd></div></dl>
+    <button type="button" className="secondary" disabled={action.busy} onClick={signOut}>Đăng xuất</button>
+  </Panel>;
   return (
     <>
       <header className="topbar">
@@ -184,7 +198,11 @@ function Workspace({
             height={460}
           />
         </div>
+        <div className="topbar-date"><small>HÔM NAY</small><time>{new Intl.DateTimeFormat("vi-VN", {
+          dateStyle: "full", timeZone: "Asia/Ho_Chi_Minh",
+        }).format(new Date())}</time></div>
         <div className="account">
+          <span className="account-avatar" aria-hidden="true">{session.user.full_name.trim().split(/\s+/).slice(-2).map((part) => part[0]).join("").toLocaleUpperCase('vi')}</span>
           <span>
             <strong>{session.user.full_name}</strong>
             <small>{roles[role]}</small>
@@ -193,27 +211,22 @@ function Workspace({
             type="button"
             className="secondary"
             disabled={action.busy}
-            onClick={() =>
-              void action.run(async () => {
-                await request("/auth/logout", {});
-                logout();
-              })
-            }
+            onClick={signOut}
           >
             Đăng xuất
           </button>
         </div>
       </header>
-      <div className="workspace">
+      <div className={`workspace role-${role.toLowerCase()}`}>
         <nav aria-label="Phân hệ">
-          {pages.map(({ label }, index) => (
+          {pages.map(({ label, icon }, index) => (
             <button
               className="nav-link"
               aria-current={page === index ? "page" : undefined}
               key={label}
               onClick={() => setPage(index)}
             >
-              {label}
+              <Icon name={icon}/>{label}
             </button>
           ))}
         </nav>
@@ -227,7 +240,7 @@ function Workspace({
               >
                 {connected ? "Đã kết nối" : "Đang kết nối lại"}
               </span>
-              <button className="secondary" onClick={reload}>
+              <button type="button" className="secondary" onClick={reload}>
                 Làm mới
               </button>
             </div>
@@ -241,7 +254,7 @@ function Workspace({
               </button>
             </div>
           )}
-          <div key={page}>{pages[page].render({ refresh, reload })}</div>
+          <div key={page}>{pages[page].render({ refresh, reload, profile })}</div>
         </main>
       </div>
     </>

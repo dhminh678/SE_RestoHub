@@ -65,7 +65,7 @@ test('Login UI · form, vai trò từ API và vòng đời phiên', async (t) =>
     configFile: 'apps/web/vite.config.ts',
     envFile: false,
     define: { 'import.meta.env.VITE_API_URL': JSON.stringify(base) },
-    server: { middlewareMode: true, hmr: false, watch: null },
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     appType: 'custom',
   });
   const { App } = await vite.ssrLoadModule('/src/app.tsx');

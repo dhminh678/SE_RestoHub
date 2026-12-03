@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { currency,request,useData } from './api';
 import type { Employee,MenuCategory,MenuDetails,Report,Role } from './types';
-import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
 
@@ -10,7 +10,7 @@ export function Staff({refresh,reload}:ScreenProps) {
   const [edit,setEdit]=useState<Employee | null>(null);
   const action=useAction(reload);
   return <Panel title="Tài khoản nhân viên">
-    <Feedback error={list?.error ?? action.error} message={action.message}/>
+    <Feedback busy={action.busy} error={action.error} message={action.message}/>
     <form key={edit?.id ?? 'new'} className="fields" onSubmit={(e) => {
       e.preventDefault();const form=e.currentTarget;const b=formValues(form);
       void action.run(async () => {
@@ -30,7 +30,7 @@ export function Staff({refresh,reload}:ScreenProps) {
       <button disabled={action.busy}>{edit ? 'Lưu tài khoản' : 'Thêm nhân viên'}</button>
       {edit && <button type="button" className="secondary" onClick={()=>setEdit(null)}>Đóng</button>}
     </form>
-    <Grid columns={['Tên đăng nhập','Họ tên','Vai trò','Trạng thái','']} rows={(list?.value ?? []).map((user)=>[
+    <Grid source={list} columns={['Tên đăng nhập','Họ tên','Vai trò','Trạng thái','']} rows={(list?.value ?? []).map((user)=>[
       user.username,user.full_name,roles[user.role_code],user.is_active ? 'Hoạt động' : 'Đã ngừng',
       <button className="secondary" onClick={()=>setEdit(user)}>Sửa</button>,
     ])}/>
@@ -39,72 +39,133 @@ export function Staff({refresh,reload}:ScreenProps) {
 
 export function MenuAdmin({refresh,reload}:ScreenProps) {
   const [term,setTerm]=useState('');
+  const [category,setCategory]=useState('');
   const menu=useData<MenuDetails[]>(`/menu-items?q=${encodeURIComponent(term)}`,refresh);
   const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
+  const [editorOpen,setEditorOpen]=useState(false);
   const action=useAction(reload);
-  return <Panel title="Thực đơn">
-    <Feedback error={menu?.error ?? categories?.error ?? action.error} message={action.message}/>
-    <div className="split">
-      <Field label="Tìm món theo mã hoặc tên"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)}/></Field>
-      <form className="fields" onSubmit={(e) => {
-        e.preventDefault();const form=e.currentTarget;const b=formValues(form);
-        void action.run(async()=>{await request('/menu-categories',b);form.reset();});
-      }}><Field label="Tên nhóm món mới"><input name="name" required/></Field><button className="secondary" disabled={action.busy}>Thêm nhóm</button></form>
-    </div>
-    <Grid columns={['Mã','Tên món','Nhóm','Giá bán','Trạng thái','']} rows={(menu?.value ?? []).map((item)=>[
-      item.code,item.name,item.category,currency(item.sale_price),item.is_available ? 'Đang phục vụ' : 'Đã ngừng',
-      <button className="secondary" onClick={()=>setEdit(item)}>Sửa</button>,
-    ])}/>
-    <form key={edit?.id ?? 'new'} className="fields" onSubmit={(e) => {
-      e.preventDefault();const form=e.currentTarget;const b=formValues(form);
-      void action.run(async () => {
-        await request(edit ? `/menu-items/${edit.id}` : '/menu-items',
-          { ...b,is_available:b.is_available==='on',image_url:b.image_url || null },edit ? 'PATCH' : 'POST');
-        setEdit(null);form.reset();
-      });
-    }}>
-      <Field label="Mã món"><input name="code" defaultValue={edit?.code} required/></Field>
-      <Field label="Tên món"><input name="name" defaultValue={edit?.name} required/></Field>
-      <Field label="Nhóm món"><select name="category_id" defaultValue={edit?.category_id ?? ''} required><option value="">Chọn nhóm</option>
-        {categories?.value?.map((category)=><option key={category.id} value={category.id}>{category.name}</option>)}</select></Field>
-      <Field label="Giá bán (VNĐ)"><input name="sale_price" type="number" min="1" step="1" defaultValue={edit?.sale_price} required/></Field>
-      <Field label="Mô tả"><input name="description" defaultValue={edit?.description ?? ''}/></Field>
-      <Field label="URL ảnh"><input type="url" name="image_url" defaultValue={edit?.image_url ?? ''}/></Field>
-      <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
-      <button disabled={action.busy}>{edit ? 'Lưu món' : 'Thêm món'}</button>
-      {edit && <button type="button" className="secondary" onClick={()=>setEdit(null)}>Đóng</button>}
-    </form>
-  </Panel>;
+  const visible=(menu?.value ?? []).filter((item)=>!category || item.category_id===category);
+  return <>
+    <Panel title="Danh sách món ăn" description="Tìm kiếm, cập nhật và quản lý trạng thái phục vụ."
+      actions={<button type="button" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(true);}}>Thêm món mới</button>}>
+      <Feedback busy={action.busy} error={action.error} message={action.message}/>
+      <div className="split menu-toolbar">
+        <Field label="Tìm món theo mã hoặc tên"><input type="search" maxLength={120} value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập mã hoặc tên món…"/></Field>
+        <form className="fields" aria-busy={action.busy} onSubmit={(e)=>{
+          e.preventDefault();const form=e.currentTarget;const body=formValues(form);
+          void action.run(async()=>{await request('/menu-categories',body);form.reset();});
+        }}><Field label="Tên nhóm món mới"><input name="name" required maxLength={80}/></Field>
+          <button className="secondary" disabled={action.busy}>Thêm nhóm</button></form>
+      </div>
+      <DataState source={categories}/>
+      <FilterChips label="Nhóm món" value={category} change={setCategory} items={[
+        {value:'',label:'Tất cả'},...(categories?.value ?? []).map((item)=>({value:item.id,label:item.name})),
+      ]}/>
+      <DataState source={menu} empty={!visible.length} emptyMessage="Không có món phù hợp. Thử nhóm hoặc từ khóa khác." retry={reload}/>
+      <div className="menu-grid">{visible.map((item)=><article className={`menu-card ${item.is_available ? '' : 'unavailable'}`} key={item.id}>
+        <div className="menu-photo"><span aria-hidden="true">{item.name.slice(0,1)}</span>{item.image_url &&
+          <img src={item.image_url} alt={item.name} loading="lazy" onError={(e)=>{e.currentTarget.hidden=true;}}/>}
+          <span className={`tag ${item.is_available ? 'available' : ''}`}>{item.is_available ? 'Đang phục vụ' : 'Ngừng phục vụ'}</span></div>
+        <div className="menu-card-content"><small>{item.category} · {item.code}</small><h3>{item.name}</h3>
+          <strong className="menu-price">{currency(item.sale_price)}</strong>
+          <div className="actions"><button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
+            onClick={()=>{setEdit(item);setEditorOpen(true);}}>Sửa</button>
+            <button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(()=>
+              request(`/menu-items/${item.id}`,{is_available:!item.is_available},'PATCH'))}>
+              {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button></div>
+        </div>
+      </article>)}</div>
+    </Panel>
+    {editorOpen && <Panel title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'}>
+      <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy} onSubmit={(e)=>{
+        e.preventDefault();const form=e.currentTarget;const body=formValues(form);
+        void action.run(async()=>{
+          await request(edit ? `/menu-items/${edit.id}` : '/menu-items',
+            {...body,is_available:body.is_available==='on',image_url:body.image_url || null},edit ? 'PATCH' : 'POST');
+          setEdit(null);setEditorOpen(false);
+        });
+      }}>
+        <Field label="Mã món"><input name="code" defaultValue={edit?.code} required maxLength={24}/></Field>
+        <Field label="Tên món"><input name="name" defaultValue={edit?.name} required maxLength={120}/></Field>
+        <Field label="Nhóm món"><select name="category_id" defaultValue={edit?.category_id ?? ''} required><option value="">Chọn nhóm</option>
+          {categories?.value?.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
+        <Field label="Giá bán (VNĐ)"><input name="sale_price" type="number" min="1" step="1" defaultValue={edit?.sale_price} required/></Field>
+        <Field label="Mô tả"><input name="description" defaultValue={edit?.description ?? ''} maxLength={1000}/></Field>
+        <Field label="URL ảnh"><input type="url" name="image_url" defaultValue={edit?.image_url ?? ''} maxLength={2048}/></Field>
+        <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
+        <button disabled={action.busy}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu món' : 'Thêm món'}</button>
+        <button type="button" className="secondary" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(false);}}>Đóng</button>
+      </form>
+      <Feedback error={action.error}/>
+    </Panel>}
+  </>;
 }
 
 const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400_000).toISOString().slice(0,10);
+// Report periods are calendar dates, not instants to shift into a local timezone.
+const reportDate=(value:string)=>new Intl.DateTimeFormat('vi-VN',{
+  day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC',
+}).format(new Date(value));
 
-export function Reports({refresh}:ScreenProps) {
-  const [filter,setFilter]=useState({ from:vietnamDate(0),to:vietnamDate(1),group:'day' });
+function RevenueChart({series}: {series:Report['series']}) {
+  if (!series.length) return <p className="empty">Chưa phát sinh doanh thu trong kỳ đã chọn.</p>;
+  const max=Math.max(1,...series.map((item)=>Number(item.revenue)));
+  const points=series.map((item,index)=>({
+    x:40+index*640/Math.max(1,series.length-1),y:200-Number(item.revenue)*165/max,item,
+  }));
+  const line=points.map((point)=>`${point.x},${point.y}`).join(' ');
+  return <div className="revenue-chart"><svg viewBox="0 0 720 240" role="img" aria-label="Biểu đồ doanh thu theo kỳ đã chọn">
+    {[0,1,2,3].map((step)=><line key={step} x1="40" x2="680" y1={200-step*55} y2={200-step*55} className="chart-grid"/>)}
+    {points.length>1 && <polygon points={`40,200 ${line} 680,200`} className="chart-area"/>}
+    <polyline points={line} className="chart-line"/>
+    {points.map(({x,y,item},index)=><g key={item.period}>
+      <circle cx={x} cy={y} r={4} className="chart-dot"><title>{reportDate(item.period)} · {currency(item.revenue)}</title></circle>
+      {(index===0 || index===points.length-1 || (points.length<=8)) && <text x={x} y="225" textAnchor="middle">{new Intl.DateTimeFormat('vi-VN',{
+        day:'2-digit',month:'2-digit',timeZone:'UTC',
+      }).format(new Date(item.period))}</text>}
+    </g>)}
+  </svg></div>;
+}
+
+export function Reports({refresh,reload}:ScreenProps) {
+  const [filter,setFilter]=useState({from:vietnamDate(0),to:vietnamDate(1),group:'day'});
+  const [draft,setDraft]=useState(filter);
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const report=data?.value;
-  const max=report?.series.reduce((m,item)=>Math.max(m,Number(item.revenue)),1) ?? 1;
   return <>
-    <Panel title="Kỳ báo cáo"><Feedback error={data?.error}/>
-      <form className="fields" onSubmit={(e)=>{e.preventDefault();const b=formValues(e.currentTarget);setFilter({from:b.from,to:b.to,group:b.group});}}>
-        <Field label="Từ ngày"><input type="date" name="from" defaultValue={filter.from} required/></Field>
-        <Field label="Đến trước ngày"><input type="date" name="to" defaultValue={filter.to} required/></Field>
-        <Field label="Nhóm theo"><select name="group"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
-        <button>Xem báo cáo</button>
+    <Panel title="Kỳ báo cáo" className="report-filters" description="Theo giờ Việt Nam · ngày kết thúc không tính vào kỳ.">
+      <form className="fields" onSubmit={(e)=>{e.preventDefault();setFilter({...draft});}}>
+        <Field label="Từ ngày"><input type="date" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
+        <Field label="Đến trước ngày"><input type="date" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
+        <Field label="Nhóm theo"><select value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
+          <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
+        <button disabled={data?.loading}>Xem báo cáo</button>
       </form>
     </Panel>
+    <DataState source={data} retry={reload}/>
     {report && <>
       <div className="metrics">{[
-        ['Doanh thu',currency(report.revenue)],['Hóa đơn',report.invoices],['Khách đã phục vụ',report.guests],['Bàn đang phục vụ',report.occupied_tables],
+        ['Doanh thu trong kỳ',currency(report.revenue)],['Hóa đơn hoàn tất',report.invoices],
+        ['Giá trị trung bình',currency(Number(report.invoices) ? BigInt(report.revenue)/BigInt(report.invoices) : 0n)],
+        ['Bàn đang phục vụ',report.occupied_tables],
       ].map(([label,value])=><article key={label}><small>{label}</small><strong>{value}</strong></article>)}</div>
-      <Panel title="Doanh thu theo kỳ">
-        <Grid columns={['Kỳ','Hóa đơn','Doanh thu']} rows={report.series.map((item)=>[item.period,item.invoices,
-          <div className="bar-value"><span className="bar" aria-hidden="true" style={{width:`${100*Number(item.revenue)/max}%`}}/>
-          <span>{currency(item.revenue)}</span></div>,
-        ])}/>
-      </Panel>
-      <Panel title="Món bán chạy"><Grid columns={['Món','Số suất']} rows={report.top_items.map((item)=>[item.item_name,item.quantity])}/></Panel>
+      <div className="reports-grid">
+        <Panel title="Doanh thu" description={`${report.guests} khách đã phục vụ trong kỳ`} actions={<FilterChips label="Nhóm biểu đồ" value={filter.group}
+          change={(group)=>{setFilter({...filter,group});setDraft({...draft,group});}}
+          items={[{value:'day',label:'Ngày'},{value:'week',label:'Tuần'},{value:'month',label:'Tháng'}]}/>}>
+          <RevenueChart series={report.series}/>
+        </Panel>
+        <Panel title="Món bán chạy" description="Số lượng món theo kỳ báo cáo đã chọn.">
+          {!report.top_items.length && <p className="empty">Chưa có món bán trong kỳ.</p>}
+          <ol className="top-items">{report.top_items.map((item,index)=><li key={item.item_name}>
+            <span className="item-rank">{index+1}</span><div><strong>{item.item_name}</strong><small>{item.quantity} phần</small></div>
+          </li>)}</ol>
+        </Panel>
+      </div>
+      <Panel title="Chi tiết doanh thu"><Grid columns={['Kỳ','Hóa đơn','Doanh thu']} rows={report.series.map((item)=>[
+        reportDate(item.period),item.invoices,currency(item.revenue),
+      ])}/></Panel>
     </>}
   </>;
 }

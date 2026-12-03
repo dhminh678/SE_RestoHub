@@ -4,6 +4,10 @@ import type { Role, Session, User } from './types';
 export type { Role, Session, User };
 export const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/,'') ?? '';
 
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError'; }
+}
+
 export function getSession(): Session | null {
   try { return JSON.parse(sessionStorage.getItem('restohub.session') ?? 'null'); }
   catch { return null; }
@@ -20,19 +24,24 @@ export async function request<T>(path: string, body?: object, method = body ? 'P
   if (!response.ok) {
     if (response.status === 401 && path !== '/auth/login') window.dispatchEvent(new Event('restohub.expired'));
     const detail = data?.fields ? Object.values(data.fields).flat().join(' · ') : '';
-    throw new Error([data?.error ?? 'Không thể gửi yêu cầu', detail].filter(Boolean).join(' · '));
+    throw new ApiError([data?.error ?? 'Không thể gửi yêu cầu', detail].filter(Boolean).join(' · '), response.status);
   }
   return data as T;
 }
 
 export function useData<T>(path: string | null, refresh: number) {
-  const [result,setResult] = useState<{ path: string; value?: T; error?: string } | null>(null);
+  const [result,setResult] = useState<{ path: string; value?: T; error?: string; loading: boolean } | null>(null);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
+    setResult((previous) => previous?.path === path
+      ? { path, value: previous.value, loading: true }
+      : { path, loading: true });
     void request<T>(path,undefined,'GET',controller.signal).then(
-      (value) => { if (!controller.signal.aborted) setResult({ path,value }); },
-      (error) => { if (!controller.signal.aborted) setResult({ path,error:error.message }); },
+      (value) => { if (!controller.signal.aborted) setResult({ path,value,loading:false }); },
+      (error) => { if (!controller.signal.aborted) setResult((previous) => ({
+        path, value: previous?.path === path ? previous.value : undefined, error: error.message, loading: false,
+      })); },
     );
     return () => controller.abort();
   },[path,refresh]);

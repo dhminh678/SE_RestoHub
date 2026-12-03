@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { seedRestaurant } from './ui-fixtures.js';
+import { setupWebTest } from './web-support.js';
+
+test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
+  const ui=await setupWebTest(t);
+  const f=await seedRestaurant(ui.api);
+  const manager=f.sessions.manager.token,waiter=f.sessions.waiter.token,chef=f.sessions.chef.token;
+
+  await t.test('dashboard hiển thị số liệu thật, biểu đồ và món bán chạy',async()=>{
+    await ui.mount(f.sessions.manager);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.metrics article').length===4);
+    let metrics:any;
+    await ui.act(async()=>{metrics=await ui.api('/reports/revenue?from='+new Date(Date.now()+7*3_600_000).toISOString().slice(0,10)+
+      '&to='+new Date(Date.now()+7*3_600_000+86_400_000).toISOString().slice(0,10)+'&group=day',200,manager);});
+    assert.equal(metrics.revenue,'70000');
+    assert.match(ui.container.querySelector('.metrics')!.textContent!,/70\.000/);
+    assert.ok(ui.container.querySelector('svg[aria-label="Biểu đồ doanh thu theo kỳ đã chọn"]'));
+    assert.match(ui.container.querySelector('.top-items')!.textContent!,/Nước cam/);
+    const period=metrics.series[0].period.split('-').reverse().join('/');
+    assert.equal(ui.container.querySelector('[aria-label="Chi tiết doanh thu"] tbody td')?.textContent,period);
+    assert.ok(ui.container.querySelector('.chart-dot title')?.textContent?.startsWith(period+' · '));
+    await ui.unmount();
+  });
+
+  await t.test('quản lý lọc nhóm món và lỗi lưu giữ nguyên biểu mẫu',async()=>{
+    // Menu items and categories load independently; exercise categories arriving last.
+    let releaseCategories!:()=>void;
+    const categoriesReady=new Promise<void>((resolve)=>{releaseCategories=resolve;});
+    await ui.mount(f.sessions.manager,async(request)=>{
+      if(request.url.pathname==='/api/menu-categories')await categoriesReady;
+      return request.next();
+    });
+    try {
+      await ui.click('Thực đơn');
+      await ui.waitFor(()=>ui.container.querySelectorAll('.menu-card').length===4);
+      assert.equal([...ui.container.querySelectorAll('.filter-chip')].some((button)=>button.textContent==='Đồ uống'),false);
+    } finally {releaseCategories();}
+    await ui.waitFor(()=>[...ui.container.querySelectorAll<HTMLButtonElement>('.filter-chip')].some(
+      (button)=>button.textContent?.trim()==='Đồ uống' && !button.disabled,
+    ),'Nhóm món phải tải xong trước khi chọn bộ lọc Đồ uống');
+    await ui.click('Đồ uống');
+    assert.equal(ui.container.querySelectorAll('.menu-card').length,2);
+    await ui.click('Thêm món mới');
+    await ui.fill('Mã món','DU02');await ui.fill('Tên món','Bản nháp vẫn còn');
+    await ui.fill('Nhóm món',f.drinks.id);await ui.fill('Giá bán (VNĐ)','45000');
+    await ui.click('Thêm món');
+    await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
+    assert.equal(ui.field('Tên món').value,'Bản nháp vẫn còn');
+    assert.equal(ui.field('Mã món').value,'DU02');
+    assert.equal(ui.field('Giá bán (VNĐ)').value,'45000');
+    await ui.unmount();
+  });
+
+  await t.test('bàn phân biệt đang tải, lỗi và cho phép thử lại',async()=>{
+    let release!:()=>void;
+    const gate=new Promise<void>((resolve)=>{release=resolve;});
+    await ui.mount(f.sessions.waiter,async(request)=>{
+      if(request.url.pathname==='/api/tables')await gate;
+      return request.next();
+    });
+    assert.match(ui.container.textContent!,/Đang tải dữ liệu/);
+    release();
+    await ui.waitFor(()=>ui.container.querySelectorAll('.table-card').length===6);
+    await ui.click('Trống',true);
+    assert.equal(ui.container.querySelectorAll('.table-card').length,1);
+    ui.intercept(async(request)=>{
+      if(request.url.pathname==='/api/tables')throw new TypeError('Mạng kiểm thử bị ngắt');
+      return request.next();
+    });
+    await ui.click('Làm mới');
+    await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
+    ui.intercept(undefined);await ui.click('Thử lại');
+    await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')===null);
+    assert.equal(ui.container.querySelectorAll('.table-card').length,1);
+    await ui.unmount();
+  });
+
+  await t.test('phục vụ chỉnh số lượng, ghi chú và giữ phiếu gọi món khi mất mạng',async()=>{
+    const requestStart=ui.requests.length;
+    await ui.mount(f.sessions.waiter);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.table-card').length===6);
+    await ui.click('B01',true);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.order-menu-item').length===4);
+    const add=[...ui.container.querySelectorAll<HTMLButtonElement>('button')].find((button)=>button.getAttribute('aria-label')==='Thêm Cơm gà xối mỡ')!;
+    await ui.act(async()=>add.click());await ui.click('+');
+    await ui.fill('Ghi chú Cơm gà xối mỡ','Không hành, ít cay');
+    assert.equal(ui.container.querySelector('.quantity-control output')?.textContent,'2');
+    const path=`/api/visits/${f.visits[0].id}/orders`;
+    ui.intercept(async(request)=>{
+      if(request.url.pathname===path || request.url.pathname==='/api/tables')throw new TypeError('Mạng kiểm thử bị ngắt');
+      return request.next();
+    });
+    await ui.click('Gửi bếp');await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
+    await ui.click('Làm mới');
+    await ui.waitFor(()=>ui.container.textContent?.includes('Mạng kiểm thử bị ngắt')===true);
+    assert.equal(ui.field('Ghi chú Cơm gà xối mỡ').value,'Không hành, ít cay');
+    assert.equal(ui.container.querySelector('.quantity-control output')?.textContent,'2');
+    ui.intercept(undefined);await ui.click('Gửi bếp');
+    await ui.waitFor(()=>ui.container.querySelectorAll('.cart-line').length===0);
+    const sent=ui.requests.slice(requestStart).filter((request)=>request.path===path && request.method==='POST');
+    assert.equal(sent.length,2);assert.deepEqual(sent[0].body,sent[1].body);
+    let items:any;await ui.act(async()=>{items=await ui.api(`/visits/${f.visits[0].id}/order-items`,200,waiter);});
+    assert.equal(items.filter((item:any)=>item.note==='Không hành, ít cay').length,1);
+    await ui.unmount();
+  });
+
+  await t.test('kho có bộ lọc rỗng và lỗi xuất kho giữ nội dung để sửa lại',async()=>{
+    await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');
+    await ui.waitFor(()=>ui.container.querySelectorAll('tbody tr').length===3);
+    await ui.fill('Tìm nguyên liệu','không tồn tại');
+    await ui.waitFor(()=>ui.container.textContent?.includes('Không có nguyên liệu phù hợp')===true);
+    await ui.fill('Tìm nguyên liệu','');await ui.click('Phiếu xuất');await ui.click('Tạo phiếu xuất');
+    await ui.waitFor(()=>ui.container.querySelector('input[name="context"]')!==null);
+    await ui.fill('Lý do xuất','Kiểm thử vượt tồn');await ui.fill('Nguyên liệu',f.ingredients[0].id);await ui.fill('Số lượng','1000');
+    await ui.click('Ghi nhận phiếu');await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
+    assert.equal(ui.field('Lý do xuất').value,'Kiểm thử vượt tồn');assert.equal(ui.field('Số lượng').value,'1000');
+    await ui.fill('Số lượng','1');await ui.click('Ghi nhận phiếu');
+    await ui.waitFor(()=>ui.field('Số lượng').value==='');
+    let ingredients:any;await ui.act(async()=>{ingredients=await ui.api('/ingredients',200,manager);});
+    assert.equal(Number(ingredients.find((item:any)=>item.id===f.ingredients[0].id).stock_qty),11);
+    await ui.unmount();
+  });
+
+  await t.test('POS tính tiền thối và yêu cầu xem lại khi báo giá cũ bị từ chối',async()=>{
+    await ui.mount(f.sessions.cashier);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+    await ui.click('Bàn B02',true);await ui.fill('Hoặc số tiền giảm (VNĐ)','1000');await ui.click('Xem tiền thanh toán');
+    await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+    await ui.fill('Tiền khách đưa (VNĐ)','100000');
+    assert.match(ui.container.querySelector('.cash-change')!.textContent!,/6\.000/);
+    await ui.act(async()=>{await ui.api(`/visits/${f.visits[1].id}/orders`,201,waiter,{request_id:randomUUID(),send:true,items:[{menu_item_id:f.drink.id,quantity:1}]});});
+    await ui.click('Xác nhận đã nhận tiền');
+    await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')===null,'A rejected stale quote must be invalidated');
+    assert.match(ui.container.textContent!,/Hãy xem lại tiền thanh toán/);
+    await ui.click('Xem tiền thanh toán');await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+    assert.equal(ui.field('Tiền khách đưa (VNĐ)').value,'100000');
+    assert.match(ui.container.querySelector('.cash-change')!.textContent!,/19\.000/);
+    assert.equal(ui.button('Xác nhận đã nhận tiền').disabled,true);
+    await ui.click('Làm mới');
+    await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')===null);
+    await ui.unmount();
+  });
+
+  await t.test('POS mất phản hồi sau khi đã thanh toán vẫn thử lại cùng giao dịch, không tạo hóa đơn trùng',async()=>{
+    await ui.api(`/visits/${f.visits[2].id}/orders`,201,waiter,{request_id:randomUUID(),send:true,items:[{menu_item_id:f.dish.id,quantity:1}]});
+    await ui.mount(f.sessions.cashier);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+    await ui.click('Bàn B03',true);await ui.click('Xem tiền thanh toán');
+    await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+    await ui.fill('Tiền khách đưa (VNĐ)','100000');await ui.check('confirm_pending');
+    const path=`/api/visits/${f.visits[2].id}/checkout`;
+    let dropped=false;
+    ui.intercept(async(request)=>{
+      const response=await request.next();
+      if(request.url.pathname===path && !dropped){dropped=true;await response.arrayBuffer();throw new TypeError('Mất phản hồi sau khi server đã ghi hóa đơn');}
+      return response;
+    });
+    await ui.click('Xác nhận đã nhận tiền');
+    await ui.waitFor(()=>ui.container.textContent?.includes('Thử xác nhận lại')===true);
+    assert.equal(ui.field('Tiền khách đưa (VNĐ)').disabled,true);
+    assert.ok(ui.container.querySelector('.checkout-confirmation'));
+    ui.intercept(undefined);await ui.click('Thử xác nhận lại');
+    await ui.waitFor(()=>ui.container.querySelector('.printable')!==null);
+    const attempts=ui.requests.filter((request)=>request.path===path && request.method==='POST');
+    assert.equal(attempts.length,2);assert.deepEqual(attempts[0].body,attempts[1].body);
+    const {rows}=await ui.db.query('SELECT count(*)::int AS n FROM invoices WHERE visit_id=$1',[f.visits[2].id]);
+    assert.equal(rows[0].n,1);
+    await ui.unmount();
+  });
+
+  await t.test('KDS hiển thị ba cột và thao tác chuyển trạng thái bằng API',async()=>{
+    await ui.mount(f.sessions.chef);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.kitchen-item').length>0);
+    assert.equal(ui.container.querySelectorAll('.kds-column').length,3);
+    assert.match(ui.container.querySelector('.kds-column.queued')!.textContent!,/Ít cay, không hành/);
+    const before=ui.container.querySelectorAll('.kds-column.cooking .kitchen-item').length;
+    await ui.click('Bắt đầu chế biến');
+    await ui.waitFor(()=>ui.container.querySelectorAll('.kds-column.cooking .kitchen-item').length===before+1);
+    const patched=ui.requests.filter((request)=>request.path.startsWith('/api/order-items/') && request.method==='PATCH').at(-1)!;
+    let queue:any;await ui.act(async()=>{queue=await ui.api('/kitchen/queue',200,chef);});
+    assert.equal(queue.find((item:any)=>patched.path.endsWith('/'+item.id)).status,'COOKING');
+    await ui.unmount();
+  });
+
+  await t.test('phiên bị thu hồi quay lại đăng nhập và giải thích lý do',async()=>{
+    await ui.mount(f.sessions.manager);await ui.waitFor(()=>ui.container.querySelector('.metrics')!==null);
+    await ui.act(async()=>{await ui.api('/auth/logout',204,manager,{});});
+    await ui.click('Làm mới');
+    await ui.waitFor(()=>ui.container.querySelector('.login-card')!==null);
+    assert.match(ui.container.querySelector('[role="alert"]')!.textContent!,/Phiên đăng nhập đã hết hạn/);
+    assert.equal(ui.window.sessionStorage.getItem('restohub.session'),null);
+    await ui.unmount();
+  });
+});
