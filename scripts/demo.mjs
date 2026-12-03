@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { PGlite } from '@electric-sql/pglite';
@@ -27,7 +28,7 @@ const db = {
 await pg.exec(await readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8'));
 
 // 2. Tạo tài khoản mẫu
-const seedPassword = 'password123456';
+const seedPassword = randomBytes(16).toString('hex');
 const hash = await bcrypt.hash(seedPassword, 10);
 for (const [username, role, fullName] of [
   ['manager', 'MANAGER', 'Quản lý Nguyễn'],
@@ -65,12 +66,12 @@ await pg.exec(`
 
 // 4. Khởi động API Express + Socket.IO
 const { server } = createApp(db, {
-  secret: 'restohub-demo-jwt-secret-key-at-least-32-bytes-long',
+  secret: randomBytes(48).toString('hex'),
   origins: ['http://localhost:5173', 'http://127.0.0.1:5173'],
   proxyHops: 0,
 });
 
-server.listen(3000, () => {
+server.listen(3000, '127.0.0.1', () => {
   console.log('✅ API Server đã sẵn sàng tại: http://localhost:3000');
   console.log('----------------------------------------------------');
   console.log('Tài khoản dùng thử (Mật khẩu chung: ' + seedPassword + '):');

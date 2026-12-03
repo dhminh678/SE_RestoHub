@@ -32,15 +32,29 @@ async function quote(tx: Connection, visitId: string, b: z.infer<typeof discount
   const subtotal = rows.reduce((sum, line) => sum + BigInt(line.quantity) * BigInt(line.unit_price), 0n);
   if (subtotal >= 10n ** 18n) throw new HttpError(400, 'Số tiền vượt giới hạn hóa đơn');
   let reduction = BigInt(b.discount_amount ?? '0');
-  let voucher: { id: string; code: string; discount: string } | undefined;
+  let voucher: { id: string; code: string } | undefined;
   if (b.voucher) {
-    voucher = (await tx.query<NonNullable<typeof voucher>>(`
-      SELECT id,code,LEAST($2::numeric,CASE WHEN discount_type='FIXED' THEN discount_value
-        ELSE round($2::numeric * discount_value / 100) END)::numeric(18,0) AS discount
-      FROM vouchers WHERE code=$1 AND is_active AND now()>=valid_from AND now()<valid_until AND min_subtotal<=$2
+    const row = (await tx.query<{
+      id: string;
+      code: string;
+      is_active: boolean;
+      not_started: boolean;
+      expired: boolean;
+      min_subtotal: string;
+      discount: string;
+    }>(`
+      SELECT id,code,is_active,now()<valid_from AS not_started,now()>=valid_until AS expired,min_subtotal,
+        LEAST($2::numeric,CASE WHEN discount_type='FIXED' THEN discount_value
+          ELSE round($2::numeric * discount_value / 100) END)::numeric(18,0) AS discount
+      FROM vouchers WHERE code=$1
     `, [b.voucher.toUpperCase(), subtotal.toString()])).rows[0];
-    if (!voucher) throw new HttpError(400, 'Mã giảm giá không hợp lệ, hết hạn hoặc chưa đủ điều kiện');
-    reduction = BigInt(voucher.discount);
+    if (!row) throw new HttpError(400, 'Mã giảm giá không tồn tại');
+    if (!row.is_active) throw new HttpError(400, 'Mã giảm giá đã bị vô hiệu hóa');
+    if (row.not_started) throw new HttpError(400, 'Mã giảm giá chưa đến thời gian áp dụng');
+    if (row.expired) throw new HttpError(400, 'Mã giảm giá đã hết hạn');
+    if (subtotal < BigInt(row.min_subtotal)) throw new HttpError(400, 'Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giảm giá');
+    voucher = { id: row.id, code: row.code };
+    reduction = BigInt(row.discount);
   }
   if (reduction > subtotal) throw new HttpError(400, 'Giảm giá vượt tổng tiền món');
   const result = { table_number: tableNumber, items: rows, subtotal: String(subtotal),
@@ -127,6 +141,13 @@ export function checkoutRoutes(db: Database, publish: Publish) {
   });
   router.get('/invoices/:id', permit('CASHIER','MANAGER'), async (req,res) => {
     res.json(await getInvoice(db,id.parse(req.params.id)));
+  });
+  router.get('/vouchers', permit('MANAGER'), async (_req,res) => {
+    const { rows } = await db.query(`
+      SELECT id,code,discount_type,discount_value,min_subtotal,valid_from,valid_until,is_active
+      FROM vouchers ORDER BY id DESC
+    `);
+    res.json(rows);
   });
   router.post('/vouchers', permit('MANAGER'), async (req,res) => {
     const b = z.object({ code: text(32), discount_type: z.enum(['FIXED','PERCENT']),
