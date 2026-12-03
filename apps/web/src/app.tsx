@@ -9,7 +9,7 @@ import { Service } from "./service";
 import { Vouchers } from "./vouchers";
 import { Icon, type IconName } from "./icons";
 import type { Role, Session } from "./types";
-import { Feedback, Field, formValues, Panel, useAction, type ScreenProps } from "./ui";
+import { Feedback, Field, formValues, HeaderSlot, Panel, useAction, type ScreenProps } from "./ui";
 
 const views: Record<
   Role,
@@ -79,7 +79,9 @@ function Login({ signedIn, notice }: { signedIn: (session: Session) => void; not
           />
         </div>
 
+        <p className="eyebrow">CHÀO MỪNG BẠN</p>
         <h1 id="login-title">Đăng nhập</h1>
+        <p className="login-description">Đăng nhập tài khoản được cấp để bắt đầu ca làm việc.</p>
         <Feedback error={action.error || notice} />
 
         <form
@@ -121,6 +123,7 @@ function Login({ signedIn, notice }: { signedIn: (session: Session) => void; not
             {action.busy ? "Đang đăng nhập…" : "Đăng nhập"}
           </button>
         </form>
+        <footer className="login-footer">RestoHub · Hệ thống quản lý vận hành nhà hàng</footer>
       </section>
     </main>
   );
@@ -134,6 +137,7 @@ function Workspace({
   logout: () => void;
 }) {
   const [page, setPage] = useState(0);
+  const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [connected, setConnected] = useState(false);
   const [announcement, setAnnouncement] = useState("");
@@ -186,77 +190,56 @@ function Workspace({
       <div><dt>Vai trò</dt><dd>{roles[role]}</dd></div></dl>
     <button type="button" className="secondary" disabled={action.busy} onClick={signOut}>Đăng xuất</button>
   </Panel>;
-  return (
-    <>
+  const avatar=session.user.full_name.trim().split(/\s+/).slice(-2).map((part)=>part[0]).join('').toLocaleUpperCase('vi');
+  const brand=<img className="brand-logo" src="/restohub_logo_horizontal_transparent.png" alt="RestoHub" width={1654} height={460}/>;
+  const navigation=<nav aria-label="Phân hệ">{pages.map(({label,icon},index)=><button type="button"
+    className="nav-link" aria-current={page===index ? 'page' : undefined} key={label} onClick={()=>setPage(index)}>
+    <Icon name={icon}/><span>{label}</span>
+  </button>)}</nav>;
+  const descriptions:Record<string,string>={
+    'Tổng quan':'Theo dõi tình hình kinh doanh hôm nay',
+    'Thực đơn':'Quản lý món ăn và trạng thái phục vụ',
+    'Kho nguyên liệu':'Kiểm soát tồn kho và lịch sử nhập xuất',
+    'Bàn và đặt chỗ':'Theo dõi sơ đồ bàn và lịch đặt chỗ',
+    'Nhân viên':'Quản lý tài khoản và quyền truy cập',
+    'Mã giảm giá':'Quản lý chương trình giảm giá',
+  };
+  return <HeaderSlot.Provider value={headerTarget}>
+    <div className={`app-shell app-${role.toLowerCase()}`}>
+      {role==='MANAGER' && <aside className="workspace-sidebar">
+        <div className="sidebar-brand">{brand}</div><small className="nav-caption">ĐIỀU HƯỚNG</small>
+        {navigation}
+        <div className="sidebar-account"><div className="sidebar-profile">
+          <span className="account-avatar" aria-hidden="true">{avatar}</span>
+          <div><strong>{session.user.full_name}</strong><small>{roles[role]}</small></div>
+        </div><button className="logout-link" type="button" disabled={action.busy} onClick={signOut}><Icon name="logout"/>Đăng xuất</button></div>
+      </aside>}
       <header className="topbar">
-        <div className="brand">
-          <img
-            className="brand-logo"
-            src="/restohub_logo_horizontal_transparent.png"
-            alt="RestoHub"
-            width={1654}
-            height={460}
-          />
+        {role!=='MANAGER' && role!=='WAITER' && <div className="brand">{brand}</div>}
+        <div className="page-heading"><h1>{pages[page].label}</h1>
+          {descriptions[pages[page].label] && <small>{descriptions[pages[page].label]}</small>}
         </div>
-        <div className="topbar-date"><small>HÔM NAY</small><time>{new Intl.DateTimeFormat("vi-VN", {
-          dateStyle: "full", timeZone: "Asia/Ho_Chi_Minh",
-        }).format(new Date())}</time></div>
-        <div className="account">
-          <span className="account-avatar" aria-hidden="true">{session.user.full_name.trim().split(/\s+/).slice(-2).map((part) => part[0]).join("").toLocaleUpperCase('vi')}</span>
-          <span>
-            <strong>{session.user.full_name}</strong>
-            <small>{roles[role]}</small>
-          </span>
-          <button
-            type="button"
-            className="secondary"
-            disabled={action.busy}
-            onClick={signOut}
-          >
-            Đăng xuất
-          </button>
+        <div className="workspace-header-slot" ref={setHeaderTarget}/>
+        <div className="workspace-status">
+          <span className={connected ? 'connection online' : 'connection'} role="status"><span aria-hidden="true" className="connection-dot"/>{connected ? 'Đã kết nối' : 'Đang kết nối lại'}</span>
+          <button type="button" className="secondary refresh-button" aria-label="Làm mới" title="Làm mới" onClick={reload}><Icon name="refresh"/><span className="sr-only">Làm mới</span></button>
+        </div>
+        {role==='MANAGER' && <div className="topbar-date"><small>HÔM NAY</small><time>{new Intl.DateTimeFormat('vi-VN',{
+          weekday:'long',day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Ho_Chi_Minh',
+        }).format(new Date())}</time></div>}
+        <div className="account"><span className="account-avatar" aria-hidden="true">{avatar}</span>
+          <span className="account-name"><strong>{session.user.full_name}</strong><small>{roles[role]}</small></span>
+          {role!=='MANAGER' && <button type="button" className="secondary logout-button" disabled={action.busy} onClick={signOut}><Icon name="logout"/><span>Đăng xuất</span></button>}
         </div>
       </header>
       <div className={`workspace role-${role.toLowerCase()}`}>
-        <nav aria-label="Phân hệ">
-          {pages.map(({ label, icon }, index) => (
-            <button
-              className="nav-link"
-              aria-current={page === index ? "page" : undefined}
-              key={label}
-              onClick={() => setPage(index)}
-            >
-              <Icon name={icon}/>{label}
-            </button>
-          ))}
-        </nav>
+        {role!=='MANAGER' && navigation}
         <main>
-          <div className="page-heading">
-            <h1>{pages[page].label}</h1>
-            <div className="actions">
-              <span
-                className={connected ? "connection online" : "connection"}
-                role="status"
-              >
-                {connected ? "Đã kết nối" : "Đang kết nối lại"}
-              </span>
-              <button type="button" className="secondary" onClick={reload}>
-                Làm mới
-              </button>
-            </div>
-          </div>
-          <Feedback error={action.error} />
-          {announcement && (
-            <div className="notice" role="status">
-              {announcement}{" "}
-              <button className="secondary" onClick={() => setAnnouncement("")}>
-                Đóng
-              </button>
-            </div>
-          )}
-          <div key={page}>{pages[page].render({ refresh, reload, profile })}</div>
+          <Feedback error={action.error}/>
+          {announcement && <div className="notice" role="status">{announcement} <button className="secondary" onClick={()=>setAnnouncement('')}>Đóng</button></div>}
+          <div key={page}>{pages[page].render({refresh,reload,profile})}</div>
         </main>
       </div>
-    </>
-  );
+    </div>
+  </HeaderSlot.Provider>;
 }

@@ -17,6 +17,8 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
       '&to='+new Date(Date.now()+7*3_600_000+86_400_000).toISOString().slice(0,10)+'&group=day',200,manager);});
     assert.equal(metrics.revenue,'70000');
     assert.match(ui.container.querySelector('.metrics')!.textContent!,/70\.000/);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.metrics article')[3]?.textContent?.includes('3 / 6')===true);
+    assert.match(ui.container.querySelectorAll('.metrics article')[3]!.textContent!,/50% công suất/);
     assert.ok(ui.container.querySelector('svg[aria-label="Biểu đồ doanh thu theo kỳ đã chọn"]'));
     assert.match(ui.container.querySelector('.top-items')!.textContent!,/Nước cam/);
     const period=metrics.series[0].period.split('-').reverse().join('/');
@@ -127,7 +129,13 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
   await t.test('POS tính tiền thối và yêu cầu xem lại khi báo giá cũ bị từ chối',async()=>{
     await ui.mount(f.sessions.cashier);
     await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
-    await ui.click('Bàn B02',true);await ui.fill('Hoặc số tiền giảm (VNĐ)','1000');await ui.click('Xem tiền thanh toán');
+    await ui.click('Bàn B02',true);
+    await ui.waitFor(()=>ui.container.querySelector('.bill')?.textContent?.includes('Bò lúc lắc')===true);
+    assert.match(ui.container.querySelector('.bill')!.textContent!,/95\.000/);
+    assert.match(ui.container.querySelector('.bill')!.textContent!,/Tạm tính chưa giảm/);
+    assert.equal(ui.container.querySelector('.checkout-confirmation'),null,'Saved order lines do not authorize payment without a fresh quote');
+    assert.equal(ui.button('Xác nhận thanh toán').disabled,true);
+    await ui.fill('Hoặc số tiền giảm (VNĐ)','1000');await ui.click('Xem tiền thanh toán');
     await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
     await ui.fill('Tiền khách đưa (VNĐ)','100000');
     assert.match(ui.container.querySelector('.cash-change')!.textContent!,/6\.000/);

@@ -1,4 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+export const HeaderSlot = createContext<HTMLElement | null>(null);
+
+// Screens keep ownership of their controls while placing them in the shared header.
+export function HeaderActions({ children }: { children: ReactNode }) {
+  const target = useContext(HeaderSlot);
+  return target ? createPortal(children, target) : <>{children}</>;
+}
 
 export type ScreenProps = { refresh: number; reload: () => void };
 

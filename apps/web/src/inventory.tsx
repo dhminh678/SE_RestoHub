@@ -6,6 +6,7 @@ import { DataState, Feedback, Field, FilterChips, formValues, Grid, Panel, useAc
 export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean}) {
   const data=useData<Ingredient[]>('/ingredients',refresh);
   const [tab,setTab]=useState('stock');
+  const [countOpened,setCountOpened]=useState(false);
   const [term,setTerm]=useState('');
   const [lowOnly,setLowOnly]=useState(false);
   const [edit,setEdit]=useState<Ingredient | null>(null);
@@ -17,7 +18,7 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
     `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(term.toLocaleLowerCase('vi')));
   const lowCount=ingredients.filter((item)=>item.low_stock).length;
   return <>
-    <Panel title={manage ? 'Quản lý nguyên liệu' : 'Kho bếp'} description="Theo dõi tồn kho và lịch sử nhập xuất.">
+    <Panel className="inventory-panel" title={manage ? 'Quản lý nguyên liệu' : 'Kho bếp'} description="Theo dõi tồn kho và lịch sử nhập xuất.">
       <FilterChips label="Khu vực kho" value={tab} change={setTab} items={[
         {value:'stock',label:'Tồn kho'},...(manage ? [{value:'receipts',label:'Phiếu nhập'}] : []),{value:'issues',label:'Phiếu xuất'},
       ]}/>
@@ -31,23 +32,25 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
         <div className="inventory-summary">
           <div><small>TỔNG NGUYÊN LIỆU</small><strong>{data?.value ? ingredients.length : '—'}</strong></div>
           <div><small>SẮP HẾT HÀNG</small><strong>{data?.value ? lowCount : '—'}</strong></div>
-          <div><small>GIÁ TRỊ TỒN KHO</small><strong>—</strong><small>Chưa có giá vốn để định giá</small></div>
+          <div><small>GIÁ TRỊ TỒN KHO</small><strong title="API chưa cung cấp giá vốn để định giá tồn kho">—</strong></div>
         </div>
         <Grid source={data} emptyMessage="Không có nguyên liệu phù hợp với bộ lọc."
-          columns={['Mã / Tên','Đơn vị','Tồn kho','Giá vốn','Ngưỡng','Trạng thái',...(manage ? ['Thực đếm','Chênh lệch',''] : [])]}
+          columns={['Mã','Tên nguyên liệu','Đơn vị tính','Tồn kho','Đơn giá','Trạng thái',...(manage ? [''] : [])]}
           rows={filtered.map((item)=>[
-            <div className="ingredient-name"><span className="ingredient-thumbnail" aria-hidden="true">{item.name.slice(0,1)}</span>
-              <span><strong>{item.name}</strong><small>{item.code}</small></span></div>,item.unit,item.stock_qty,
-            <span className="muted" title="Chưa có giá vốn để định giá tồn">Chưa có</span>,item.safety_qty,
-            <span className={`tag ${item.low_stock ? 'warning' : 'available'}`}>{item.low_stock ? 'Sắp hết' : 'Ổn định'}</span>,
-            ...(manage ? [
-              <input aria-label={`Thực đếm ${item.name}`} type="number" min="0" step=".001" value={actual[item.id] ?? ''}
-                onChange={(e)=>setActual({...actual,[item.id]:e.target.value})}/>,
-              actual[item.id] && Number(actual[item.id])>=0 ? (Number(actual[item.id])-Number(item.stock_qty)).toFixed(3) : '—',
-              <button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
-                onClick={()=>{setEdit(item);setEditorOpen(true);}}>Sửa</button>,
-            ] : []),
+            <span className="ingredient-code">{item.code}</span>,
+            <div className="ingredient-name"><span className="ingredient-thumbnail" aria-hidden="true">{item.name.slice(0,1)}</span><strong>{item.name}</strong></div>,
+            item.unit,<strong>{item.stock_qty}</strong>,<span className="muted" title="API chưa cung cấp giá vốn">—</span>,
+            <span className={`tag ${item.low_stock ? 'warning' : 'available'}`}>● {item.low_stock ? 'Sắp hết' : 'Ổn định'}</span>,
+            ...(manage ? [<button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
+              onClick={()=>{setEdit(item);setEditorOpen(true);}}>Sửa</button>] : []),
           ])}/>
+        {manage && <details className="stock-count" onToggle={(event)=>setCountOpened(event.currentTarget.open)}><summary>Kiểm kê và ngưỡng an toàn</summary>
+          {countOpened && <Grid columns={['Nguyên liệu','Ngưỡng an toàn','Thực đếm','Chênh lệch']} rows={filtered.map((item)=>[
+            item.name,item.safety_qty,<input aria-label={`Thực đếm ${item.name}`} type="number" min="0" step=".001" value={actual[item.id] ?? ''}
+              onChange={(e)=>setActual({...actual,[item.id]:e.target.value})}/>,
+            actual[item.id] && Number(actual[item.id])>=0 ? (Number(actual[item.id])-Number(item.stock_qty)).toFixed(3) : '—',
+          ])}/>}
+        </details>}
         {manage && editorOpen && <form key={edit?.id ?? 'new'} className="fields ingredient-editor" aria-busy={action.busy} onSubmit={(e)=>{
           e.preventDefault();const form=e.currentTarget;const body=formValues(form);
           void action.run(async()=>{

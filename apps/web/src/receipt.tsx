@@ -1,15 +1,16 @@
+import type { ReactNode } from 'react';
 import { currency, dateTime } from './api';
 import type { Invoice, InvoiceAmounts } from './types';
 import { Grid } from './ui';
 
-export function Bill({data}: {data:InvoiceAmounts}) {
+export function Bill({data,children,provisional=false,unavailable=false}: {data:InvoiceAmounts;children?:ReactNode;provisional?:boolean;unavailable?:boolean}) {
   return <div className="bill">
-    <Grid columns={['Món','Số lượng','Đơn giá','Thành tiền']} rows={data.items.map((item)=>[
+    {!unavailable && <Grid columns={['Món','Số lượng','Đơn giá','Thành tiền']} rows={data.items.map((item)=>[
       item.item_name,item.quantity,currency(item.unit_price),currency(BigInt(item.quantity)*BigInt(item.unit_price)),
-    ])}/>
-    <dl className="totals"><div><dt>Tiền món</dt><dd>{currency(data.subtotal)}</dd></div>
-      <div><dt>Giảm giá</dt><dd>−{currency(data.discount_amount)}</dd></div>
-      <div><dt>Tổng thanh toán</dt><dd>{currency(data.total_amount)}</dd></div></dl>
+    ])}/>}
+    <div className="bill-summary">{children}<dl className="totals"><div><dt>Tiền món</dt><dd>{unavailable ? '—' : currency(data.subtotal)}</dd></div>
+      <div><dt>Giảm giá</dt><dd>{unavailable ? '—' : `−${currency(data.discount_amount)}`}</dd></div>
+      <div><dt>{provisional ? 'Tạm tính chưa giảm' : 'Tổng thanh toán'}</dt><dd>{unavailable ? '—' : currency(data.total_amount)}</dd></div></dl></div>
   </div>;
 }
 

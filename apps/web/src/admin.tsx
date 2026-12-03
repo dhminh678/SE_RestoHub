@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { currency,request,useData } from './api';
-import type { Employee,MenuCategory,MenuDetails,Report,Role } from './types';
-import { DataState,Feedback,Field,FilterChips,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
+import { Icon, type IconName } from './icons';
+import type { Employee,MenuCategory,MenuDetails,Report,Role,Table } from './types';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
 
@@ -116,7 +117,9 @@ function RevenueChart({series}: {series:Report['series']}) {
   }));
   const line=points.map((point)=>`${point.x},${point.y}`).join(' ');
   return <div className="revenue-chart"><svg viewBox="0 0 720 240" role="img" aria-label="Biểu đồ doanh thu theo kỳ đã chọn">
-    {[0,1,2,3].map((step)=><line key={step} x1="40" x2="680" y1={200-step*55} y2={200-step*55} className="chart-grid"/>)}
+    <defs><linearGradient id="revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity=".2"/><stop offset="100%" stopColor="#2563eb" stopOpacity="0"/></linearGradient></defs>
+    {[0,1,2,3].map((step)=><g key={step}><line x1="40" x2="680" y1={200-step*55} y2={200-step*55} className="chart-grid"/>
+      <text x="0" y={203-step*55}>{new Intl.NumberFormat('vi-VN',{notation:'compact',maximumFractionDigits:1}).format(max*step/3)}</text></g>)}
     {points.length>1 && <polygon points={`40,200 ${line} 680,200`} className="chart-area"/>}
     <polyline points={line} className="chart-line"/>
     {points.map(({x,y,item},index)=><g key={item.period}>
@@ -133,7 +136,24 @@ export function Reports({refresh,reload}:ScreenProps) {
   const [draft,setDraft]=useState(filter);
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const report=data?.value;
+  const tables=useData<Table[]>('/tables',refresh);
+  const duration=Date.parse(filter.to)-Date.parse(filter.from);
+  const previousFilter={...filter,from:new Date(Date.parse(filter.from)-duration).toISOString().slice(0,10),to:filter.from};
+  const previous=useData<Report>(`/reports/revenue?${new URLSearchParams(previousFilter)}`,refresh);
+  const average=(value:Report)=>Number(value.invoices) ? Number(value.revenue)/Number(value.invoices) : 0;
+  const comparison=(value:number,prior:number|undefined)=>prior ? {
+    text:`${value>=prior ? '↑' : '↓'} ${Math.abs((value-prior)/prior*100).toLocaleString('vi-VN',{maximumFractionDigits:1})}% so với kỳ trước`,
+    className:value>=prior ? 'positive' : 'negative',
+  } : {text:'Chưa có dữ liệu kỳ trước',className:''};
+  const metrics=report ? [
+    {label:filter.from===vietnamDate(0) && filter.to===vietnamDate(1) ? 'Doanh thu hôm nay' : 'Doanh thu trong kỳ',value:currency(report.revenue),icon:'wallet',tone:'blue',...comparison(Number(report.revenue),previous?.value ? Number(previous.value.revenue) : undefined)},
+    {label:'Số hóa đơn',value:report.invoices,icon:'cashier',tone:'purple',...comparison(Number(report.invoices),previous?.value?.invoices)},
+    {label:'Giá trị trung bình',value:currency(Number(report.invoices) ? BigInt(report.revenue)/BigInt(report.invoices) : 0n),icon:'trend',tone:'orange',...comparison(average(report),previous?.value ? average(previous.value) : undefined)},
+    {label:'Bàn đang phục vụ',value:`${report.occupied_tables}${tables?.value ? ` / ${tables.value.length}` : ''}`,icon:'tables',tone:'green',
+      text:tables?.value?.length ? `${Math.round(report.occupied_tables/tables.value.length*100)}% công suất` : 'Theo số bàn hiện có',className:''},
+  ] : [];
   return <>
+    <HeaderActions><details className="report-options"><summary>Tùy chọn kỳ báo cáo</summary>
     <Panel title="Kỳ báo cáo" className="report-filters" description="Theo giờ Việt Nam · ngày kết thúc không tính vào kỳ.">
       <form className="fields" onSubmit={(e)=>{e.preventDefault();setFilter({...draft});}}>
         <Field label="Từ ngày"><input type="date" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
@@ -142,14 +162,13 @@ export function Reports({refresh,reload}:ScreenProps) {
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
       </form>
-    </Panel>
+    </Panel></details></HeaderActions>
     <DataState source={data} retry={reload}/>
     {report && <>
-      <div className="metrics">{[
-        ['Doanh thu trong kỳ',currency(report.revenue)],['Hóa đơn hoàn tất',report.invoices],
-        ['Giá trị trung bình',currency(Number(report.invoices) ? BigInt(report.revenue)/BigInt(report.invoices) : 0n)],
-        ['Bàn đang phục vụ',report.occupied_tables],
-      ].map(([label,value])=><article key={label}><small>{label}</small><strong>{value}</strong></article>)}</div>
+      <div className="metrics">{metrics.map((metric)=><article key={metric.label}>
+        <small>{metric.label}</small><span className={`metric-icon ${metric.tone}`}><Icon name={metric.icon as IconName}/></span>
+        <strong>{metric.value}</strong><span className={`metric-footnote ${metric.className}`}>{metric.text}</span>
+      </article>)}</div>
       <div className="reports-grid">
         <Panel title="Doanh thu" description={`${report.guests} khách đã phục vụ trong kỳ`} actions={<FilterChips label="Nhóm biểu đồ" value={filter.group}
           change={(group)=>{setFilter({...filter,group});setDraft({...draft,group});}}
@@ -163,9 +182,9 @@ export function Reports({refresh,reload}:ScreenProps) {
           </li>)}</ol>
         </Panel>
       </div>
-      <Panel title="Chi tiết doanh thu"><Grid columns={['Kỳ','Hóa đơn','Doanh thu']} rows={report.series.map((item)=>[
+      <details className="report-detail"><summary>Chi tiết doanh thu</summary><Panel title="Chi tiết doanh thu"><Grid columns={['Kỳ','Hóa đơn','Doanh thu']} rows={report.series.map((item)=>[
         reportDate(item.period),item.invoices,currency(item.revenue),
-      ])}/></Panel>
+      ])}/></Panel></details>
     </>}
   </>;
 }

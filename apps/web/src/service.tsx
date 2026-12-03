@@ -4,7 +4,7 @@ import { Icon } from './icons';
 import { useMobileViewport } from './mobile-viewport';
 import { Reservations } from './reservations';
 import type { Booking,MenuDetails,OrderItem,Table } from './types';
-import { DataState,Feedback,Field,FilterChips,formValues,Grid,Panel,statusLabels,useAction,type ScreenProps } from './ui';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,statusLabels,useAction,type ScreenProps } from './ui';
 
 export function Service({refresh,reload,manage=false,profile}:ScreenProps & {manage?:boolean;profile?:ReactNode}) {
   const tables = useData<Table[]>('/tables',refresh);
@@ -23,6 +23,9 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
   const action = useAction(reload);
   return <div className={manage ? 'service-shell' : 'service-shell waiter-shell'} data-keyboard={viewport.keyboard}
     style={{'--keyboard-offset':`${viewport.offset}px`} as CSSProperties}>
+    {!manage && <HeaderActions><div className="waiter-heading"><h1>{section==='bookings' ? 'Đặt bàn' : section==='account' ? 'Tài khoản' : detail && current ? `Bàn ${current.table_number}` : 'Sơ đồ bàn'}</h1>
+      <small>{section==='tables' ? tables?.value ? `${tables.value.filter((table)=>table.status==='OCCUPIED').length} bàn đang phục vụ` : 'Đang tải sơ đồ bàn…' : section==='bookings' ? 'Theo dõi lịch đặt chỗ' : 'Thông tin ca làm việc'}</small>
+    </div></HeaderActions>}
     <Feedback busy={action.busy} error={action.error} message={action.message}/>
     <div hidden={!manage && (section!=='tables' || detail)}>
     <Panel title="Sơ đồ bàn" description={`${tables?.value?.filter((table)=>table.status==='OCCUPIED').length ?? 0} bàn đang phục vụ`}>
@@ -39,7 +42,7 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
           if(table.id!==selected && hasDraft && !window.confirm('Bạn còn phiếu gọi món chưa gửi. Bỏ phiếu để chuyển bàn?'))return;
           setSelected(table.id);setDetail(true);
         }}>
-        <small>BÀN</small><strong>{table.table_number}</strong><span>{table.capacity} chỗ ngồi</span><span className="table-state">{statusLabels[table.display_status]}</span>
+        <small>BÀN</small><strong>{table.table_number}</strong><span className="table-capacity"><Icon name="staff"/>{table.capacity} chỗ ngồi</span><span className="table-state">{statusLabels[table.display_status]}</span>
       </button>)}</div>
       {manage && <form className="fields" onSubmit={(e) => {
         e.preventDefault(); const b=formValues(e.currentTarget);

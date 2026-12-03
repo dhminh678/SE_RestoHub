@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, currency, dateTime, request, useData } from './api';
 import type { Invoice, OrderItem, Quote, Table } from './types';
+import { Icon } from './icons';
 import { Bill, InvoiceReceipt } from './receipt';
-import { DataState, Feedback, Field, FilterChips, formValues, Grid, Panel, useAction, type ScreenProps } from './ui';
+import { DataState, Feedback, Field, FilterChips, formValues, Grid, HeaderActions, Panel, useAction, type ScreenProps } from './ui';
 
 export function Cashier({refresh,reload}: ScreenProps) {
   const tables=useData<Table[]>('/tables',refresh);
@@ -13,22 +14,22 @@ export function Cashier({refresh,reload}: ScreenProps) {
   const occupied=(tables?.value ?? []).filter((table)=>table.status==='OCCUPIED' && table.visit_id);
   const visible=occupied.filter((table)=>table.table_number.toLocaleLowerCase('vi').includes(term.toLocaleLowerCase('vi')));
   return <>
-    <FilterChips label="Điều hướng Thu ngân" value={tab} change={setTab} items={[
+    <HeaderActions><FilterChips label="Điều hướng Thu ngân" value={tab} change={setTab} items={[
       {value:'payment',label:'Thanh toán'},{value:'history',label:'Tra cứu hóa đơn'},
-    ]}/>
+    ]}/></HeaderActions>
     <div className="pos-layout" hidden={tab!=='payment'}>
       <Panel title="Bàn đang phục vụ" className="pos-table-panel" description="Chọn bàn để xem và thanh toán hóa đơn.">
         <Field label="Tìm số bàn"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập số bàn…"/></Field>
         <DataState source={tables} empty={!visible.length} emptyMessage="Không có bàn đang phục vụ phù hợp." retry={reload}/>
         <div className="pos-tables">{visible.map((table)=><button type="button" key={table.id} className="pos-table"
           aria-pressed={visit===table.visit_id} onClick={()=>{setVisit(table.visit_id!);setInvoice(null);}}>
-          <span className="pos-table-symbol" aria-hidden="true">▦</span><span><strong>Bàn {table.table_number}</strong><small>Đang phục vụ · {table.capacity} chỗ</small>
+          <span className="pos-table-symbol" aria-hidden="true"><Icon name="tables"/></span><span><strong>Bàn {table.table_number}</strong><small>Đang phục vụ · {table.capacity} chỗ</small>
             <TableAmount visit={table.visit_id!} refresh={refresh}/></span><span aria-hidden="true">›</span>
         </button>)}</div>
         <small className="pos-table-count">{occupied.length} bàn đang phục vụ</small>
       </Panel>
       <div className="pos-detail">
-        {visit ? <Checkout key={visit} visit={visit} refresh={refresh} reload={reload} onPaid={(result)=>{setInvoice(result);setVisit('');}}/>
+        {visit ? <Checkout key={visit} visit={visit} tableNumber={occupied.find((table)=>table.visit_id===visit)?.table_number ?? ''} refresh={refresh} reload={reload} onPaid={(result)=>{setInvoice(result);setVisit('');}}/>
           : invoice ? <InvoiceReceipt invoice={invoice}/>
           : <Panel title="Hóa đơn thanh toán"><div className="pos-empty"><span aria-hidden="true">▤</span><h3>Chọn một bàn để bắt đầu</h3>
             <p>Số tiền được lấy từ hệ thống ở bước xem trước thanh toán.</p></div></Panel>}
@@ -47,7 +48,8 @@ function TableAmount({visit,refresh}: {visit:string;refresh:number}) {
   return <small className="pos-table-amount">Tiền món: {currency(amount)} · chưa giảm</small>;
 }
 
-function Checkout({visit,refresh,reload,onPaid}: ScreenProps & {visit:string;onPaid:(invoice:Invoice)=>void}) {
+function Checkout({visit,tableNumber,refresh,reload,onPaid}: ScreenProps & {visit:string;tableNumber:string;onPaid:(invoice:Invoice)=>void}) {
+  const savedItems=useData<OrderItem[]>(`/visits/${visit}/order-items`,refresh);
   const action=useAction(()=>{});
   const [preview,setPreview]=useState<{quote:Quote;discounts:object} | null>(null);
   const [voucher,setVoucher]=useState('');
@@ -70,9 +72,15 @@ function Checkout({visit,refresh,reload,onPaid}: ScreenProps & {visit:string;onP
   },[refresh]);
   function invalidate() {revision.current++;setPreview(null);setNotice('Hãy xem lại tiền thanh toán sau khi thay đổi giảm giá.');}
   const change=preview && /^\d+$/.test(cashReceived) ? BigInt(cashReceived)-BigInt(preview.quote.total_amount) : null;
+  const savedLines=(savedItems?.value ?? []).filter((item)=>!['DRAFT','CANCELLED'].includes(item.status));
+  const subtotal=savedLines.reduce((sum,item)=>sum+BigInt(item.quantity)*BigInt(item.unit_price),0n).toString();
+  const amounts=preview?.quote ?? {table_number:tableNumber,items:savedLines,subtotal,discount_amount:'0',total_amount:subtotal};
   return <Panel title="Chi tiết thanh toán" className="checkout-panel">
+    <div className="invoice-heading"><div><p className="eyebrow">HÓA ĐƠN THANH TOÁN</p><h3>Bàn {amounts.table_number}</h3></div><span className="tag">Đang phục vụ</span></div>
     <Feedback busy={action.busy} error={action.error} message={action.message}/>
     {notice && <p className="notice" role="status">{notice}</p>}
+    <DataState source={savedItems} retry={reload}/>
+    <Bill data={amounts} provisional={!preview} unavailable={!preview && !savedItems?.value}>
     <form className="fields checkout-discounts" aria-busy={action.busy} onSubmit={(e)=>{
       e.preventDefault();const discounts={voucher:voucher || undefined,discount_amount:discountAmount || undefined};
       const requestedRevision=revision.current;
@@ -87,10 +95,9 @@ function Checkout({visit,refresh,reload,onPaid}: ScreenProps & {visit:string;onP
         onChange={(e)=>{setDiscountAmount(e.target.value);setVoucher('');invalidate();}}/></Field>
       <button type="submit" className="secondary" disabled={action.busy || uncertain}>{action.busy ? 'Đang tải…' : 'Xem tiền thanh toán'}</button>
     </form>
-    {!preview && <p className="empty">Xem trước để nhận danh sách món và tổng tiền hiện tại.</p>}
+    </Bill>
+    {!preview && <div className="checkout-placeholder"><small>Xem tiền thanh toán để kiểm tra giảm giá và nhận báo giá hiện tại từ hệ thống.</small><div className="checkout-actions"><button type="button" className="secondary" disabled title="Chỉ in hóa đơn đã thanh toán">In hóa đơn</button><button type="button" className="checkout-submit" disabled>Xác nhận thanh toán</button></div></div>}
     {preview && <>
-      <div className="section-title"><h3>Bàn {preview.quote.table_number}</h3><span className="tag">Chưa thanh toán</span></div>
-      <Bill data={preview.quote}/>
       <form className="checkout-confirmation" aria-busy={action.busy} onSubmit={(e)=>{
         e.preventDefault();const body=formValues(e.currentTarget);
         const payload={...preview.discounts,quote_key:preview.quote.quote_key,payment_method:method,
@@ -127,8 +134,8 @@ function Checkout({visit,refresh,reload,onPaid}: ScreenProps & {visit:string;onP
           {change===null ? 'Nhập số tiền khách đưa để tính tiền thối lại.' : change<0n ? `Còn thiếu ${currency(-change)}` : `Tiền thối lại: ${currency(change)}`}
         </p>}
         {preview.quote.pending && <label className="check"><input name="confirm_pending" type="checkbox" required disabled={action.busy || uncertain}/> Xác nhận thanh toán dù còn món đang chế biến</label>}
-        <button type="submit" className="checkout-submit" disabled={action.busy || (method==='CASH' && (change===null || change<0n))}>
-          {action.busy ? 'Đang xác nhận…' : uncertain ? 'Thử xác nhận lại' : 'Xác nhận đã nhận tiền'}</button>
+        <div className="checkout-actions"><button type="button" className="secondary" disabled title="Chỉ in hóa đơn đã thanh toán">In hóa đơn</button><button type="submit" className="checkout-submit" disabled={action.busy || (method==='CASH' && (change===null || change<0n))}>
+          {action.busy ? 'Đang xác nhận…' : uncertain ? 'Thử xác nhận lại' : 'Xác nhận đã nhận tiền'}</button></div>
       </form>
     </>}
   </Panel>;
