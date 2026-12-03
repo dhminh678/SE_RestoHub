@@ -197,23 +197,70 @@ test('Checkout · quản lý danh sách voucher, phân quyền và áp dụng t�
     valid_until: new Date(now - 3_600_000).toISOString(),
   });
 
-  const vouchers = await api('/vouchers', 200, managerToken);
-  assert.equal(vouchers.length, 3);
-  assert.equal(vouchers[0].code, 'EXPIRED10');
-  assert.equal(vouchers[1].code, percent.code);
-  assert.equal(vouchers[1].discount_type, 'PERCENT');
-  assert.equal(vouchers[2].code, fixed.code);
-  assert.equal(vouchers[2].min_subtotal, '50000');
+  await api('/vouchers', 201, managerToken, {
+    code: 'future10',
+    discount_type: 'PERCENT',
+    discount_value: '10',
+    min_subtotal: '0',
+    valid_from: new Date(now + 3_600_000).toISOString(),
+    valid_until: new Date(now + 7_200_000).toISOString(),
+  });
+  const inactive = await api('/vouchers', 201, managerToken, {
+    code: 'inactive10',
+    discount_type: 'FIXED',
+    discount_value: '10000',
+    min_subtotal: '0',
+    valid_from: new Date(now - 60_000).toISOString(),
+    valid_until: new Date(now + 3_600_000).toISOString(),
+  });
+  await db.query('UPDATE vouchers SET is_active = false WHERE id = $1', [inactive.id]);
+  await api('/vouchers', 201, managerToken, {
+    code: 'min200k',
+    discount_type: 'FIXED',
+    discount_value: '30000',
+    min_subtotal: '200000',
+    valid_from: new Date(now - 60_000).toISOString(),
+    valid_until: new Date(now + 3_600_000).toISOString(),
+  });
 
-  // Tạo đơn 2 món = 100.000đ và kiểm tra các trường hợp từ chối / áp dụng mã
+  const vouchers = await api('/vouchers', 200, managerToken);
+  assert.equal(vouchers.length, 6);
+  assert.equal(vouchers.find((v: { code: string }) => v.code === percent.code).discount_type, 'PERCENT');
+  assert.equal(vouchers.find((v: { code: string }) => v.code === fixed.code).min_subtotal, '50000');
+
+  // Tạo đơn 2 món = 100.000đ và kiểm tra thông báo từ chối cho từng trường hợp
   await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
     request_id: randomUUID(),
     send: true,
     items: [{ menu_item_id: item.id, quantity: 2 }],
   });
 
-  await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'EXPIRED10' });
-  await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'KHONGTONTAI' });
+  const missingErr = await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'KHONGTONTAI' });
+  assert.equal(missingErr.error, 'Mã giảm giá không tồn tại');
+
+  const inactiveErr = await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'INACTIVE10' });
+  assert.equal(inactiveErr.error, 'Mã giảm giá đã bị vô hiệu hóa');
+
+  const futureErr = await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'FUTURE10' });
+  assert.equal(futureErr.error, 'Mã giảm giá chưa đến thời gian áp dụng');
+
+  const expiredErr = await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'EXPIRED10' });
+  assert.equal(expiredErr.error, 'Mã giảm giá đã hết hạn');
+
+  const minErr = await api(`/visits/${visit.id}/invoice-preview`, 400, cashierToken, { voucher: 'MIN200K' });
+  assert.equal(minErr.error, 'Đơn hàng chưa đạt giá trị tối thiểu để áp dụng mã giảm giá');
+
+  // Checkout phải kiểm tra lại tính hợp lệ của voucher trước khi thanh toán
+  const fixedQuote = await api(`/visits/${visit.id}/invoice-preview`, 200, cashierToken, { voucher: 'giam20k' });
+  await db.query('UPDATE vouchers SET is_active = false WHERE id = $1', [fixed.id]);
+  const recheckErr = await api(`/visits/${visit.id}/checkout`, 400, cashierToken, {
+    voucher: 'giam20k',
+    quote_key: fixedQuote.quote_key,
+    request_id: randomUUID(),
+    payment_method: 'QR',
+    confirm_pending: true,
+  });
+  assert.equal(recheckErr.error, 'Mã giảm giá đã bị vô hiệu hóa');
 
   const quote = await api(`/visits/${visit.id}/invoice-preview`, 200, cashierToken, { voucher: 'vip15' });
   assert.equal(quote.subtotal, '100000');
