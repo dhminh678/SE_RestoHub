@@ -8,11 +8,15 @@ import { checkoutRoutes } from './checkout.js';
 import type { Database } from './db.js';
 import { handleError } from './http.js';
 import { inventoryRoutes } from './inventory.js';
+import { LOCAL_MENU_UPLOAD_DIR, menuUploadRoutes, type MenuImageStore } from './menu-upload.js';
 import { orderRoutes } from './modules/orders/order-routes.js';
 import { reportRoutes } from './reports.js';
 import { tableRoutes } from './tables.js';
 
-export function createApp(db: Database, config: { secret: string; origins: string[]; proxyHops: number }) {
+export function createApp(
+  db: Database,
+  config: { secret: string; origins: string[]; proxyHops: number; menuImageStore?: MenuImageStore },
+) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.proxyHops);
@@ -49,13 +53,15 @@ export function createApp(db: Database, config: { secret: string; origins: strin
   });
 
   app.use(cors({ origin }),express.json({ limit:'128kb' }));
+  app.use('/uploads/menu', express.static(LOCAL_MENU_UPLOAD_DIR));
   app.get('/api/health',async (_req,res) => {
     try { await db.query('SELECT 1 FROM roles LIMIT 1'); res.json({ status:'ok' }); }
     catch { res.status(503).json({ status:'unavailable' }); }
   });
   app.use('/api',auth.router);
   const business = express.Router();
-  business.use(auth.authenticate,catalogRoutes(db,publish),tableRoutes(db,publish),orderRoutes(db,publish),
+  business.use(auth.authenticate,catalogRoutes(db,publish),menuUploadRoutes(config.menuImageStore),
+    tableRoutes(db,publish),orderRoutes(db,publish),
     checkoutRoutes(db,publish),inventoryRoutes(db),reportRoutes(db));
   app.use('/api',business);
   app.use((_req,res)=>res.status(404).json({ error:'Không tìm thấy chức năng' }));

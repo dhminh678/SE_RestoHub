@@ -337,6 +337,8 @@ npm test
 - `npm run build`: build API và frontend.
 - `npm test`: chạy các file `tests/*.test.ts` bằng `node --import tsx --test`, gồm kiểm thử tổng thể (`workflow.test.ts`) và các bộ test theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`).
 
+Kiểm thử giao diện đăng nhập nằm trong `tests/login-ui.test.ts` và cũng chạy trong `npm test`/CI. Để chạy riêng, dùng `npm run test:login-ui`. Bộ test dùng JSDOM để thao tác form React và API thật từ `setupTestApp`, kiểm tra bốn role, sai mật khẩu, role do backend trả về, khởi tạo lại ứng dụng với session còn lưu, đăng xuất và việc không tự focus ô nhập. Kiểm thử DOM không thay thế việc kiểm tra bố cục và bàn phím trên thiết bị thật.
+
 Mặc định, bộ test dùng PGlite để tạo database nhúng, áp dụng migration và chạy kiểm thử tích hợp. GitHub Actions chạy bộ kiểm thử trên PostgreSQL 16 trong database kiểm thử được tạo riêng cho CI.
 
 **Chạy test với PostgreSQL riêng (tùy chọn):**
@@ -363,8 +365,9 @@ npm.cmd test
 | Thành phần | Thiết lập |
 |---|---|
 | PostgreSQL | Tạo database Supabase hoặc PostgreSQL tương thích có extension `btree_gist`. Chạy `npm run db:migrate` với `DATABASE_URL` của database triển khai. |
+| Lưu trữ ảnh thực đơn | Tạo bucket (ví dụ `menu-images`) trong **Supabase → Storage → New bucket** và bật **Public bucket** (hoặc cấu hình policy đọc công khai `SELECT` trên bucket) để trình duyệt tải được ảnh qua URL. Lấy `Project URL` (`SUPABASE_URL`) và khóa `service_role` (`SUPABASE_SERVICE_ROLE_KEY`) tại **Project Settings → API**, rồi khai báo cùng `SUPABASE_STORAGE_BUCKET` ở biến môi trường backend trên Render (tuyệt đối không đưa `service_role` vào frontend hoặc Git). |
 | Tài khoản Quản lý ban đầu | Chạy `npm run db:bootstrap` với `DATABASE_URL` và `BOOTSTRAP_PASSWORD`; có thể đặt thêm `BOOTSTRAP_USERNAME` và `BOOTSTRAP_FULL_NAME`. Mật khẩu dài ít nhất 12 ký tự và tối đa 72 byte. |
-| API | Dùng cấu hình Render ở thư mục gốc (`render.yaml`). Khai báo `DATABASE_URL`, `JWT_SECRET`, `WEB_ORIGINS` và `TRUST_PROXY_HOPS` phù hợp môi trường. `WEB_ORIGINS` là danh sách origin frontend, phân cách bằng dấu phẩy. |
+| API | Dùng cấu hình Render ở thư mục gốc (`render.yaml`). Khai báo `DATABASE_URL`, `JWT_SECRET`, `WEB_ORIGINS`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` và `TRUST_PROXY_HOPS` phù hợp môi trường. `WEB_ORIGINS` là danh sách origin frontend, phân cách bằng dấu phẩy. |
 | Frontend | Dùng cấu hình Vercel ở thư mục gốc (`vercel.json`). Đặt `VITE_API_URL` bằng origin HTTPS của API, ví dụ `https://api.example.com`, rồi build lại frontend. |
 
 Cấu hình triển khai hiện hướng đến một tiến trình API. Tải, độ sẵn sàng, hành vi cold start và khả năng chịu lỗi cần được kiểm tra trên môi trường mục tiêu. Dữ liệu và tài khoản demo chỉ dành cho môi trường demo/local. File `.env` không được commit vào Git.

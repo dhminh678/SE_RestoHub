@@ -10,6 +10,7 @@ import pg from 'pg';
 import { io as socketClient, type Socket } from 'socket.io-client';
 import { createApp } from '../apps/api/src/app.js';
 import { createDatabase, type Connection, type Database } from '../apps/api/src/db.js';
+import type { MenuImageStore } from '../apps/api/src/menu-upload.js';
 
 export const TEST_PASSWORD = 'test-account-local-only';
 const passwordHash = bcrypt.hash(TEST_PASSWORD, 10);
@@ -57,12 +58,13 @@ async function createTestDatabase(): Promise<{ db: Database; close: () => Promis
   return { db, close: () => pglite.close() };
 }
 
-export async function setupTestApp(t: TestContext, options?: { seedUsers?: boolean }) {
+export async function setupTestApp(t: TestContext, options?: { seedUsers?: boolean; menuImageStore?: MenuImageStore }) {
   const { db, close } = await createTestDatabase();
   const { server, io } = createApp(db, {
     secret: 'restohub-integration-secret-only-local',
     origins: [],
     proxyHops: 0,
+    menuImageStore: options?.menuImageStore,
   });
   const sockets: Socket[] = [];
 
