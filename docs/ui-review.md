@@ -57,6 +57,12 @@ Header KDS dùng cùng thứ tự trạng thái với `DataState`: chưa tải/�
 
 Một test hồi quy mới trong `tests/workspace-ui.test.ts` giữ request để kiểm tra trạng thái tải, trả HTTP 500 để kiểm tra lỗi và nút Thử lại, phục hồi bằng API thật, rồi lặp lại luồng Làm mới → lỗi với queue cũ đã có dữ liệu. Test thất bại đúng thông báo “Đang tải món chờ…” trên mã trước sửa và đạt sau sửa.
 
+## Sửa P2 — Giữ `request_id` và trạng thái `uncertain` theo `visit` tại `Cashier`
+
+`Cashier` lưu trạng thái giao dịch chưa xác định kết quả (`uncertainByVisit` theo từng `visit`: `request_id`, `quote_key`, payload xác nhận, `preview`, các trường form và `confirmPending`), đồng thời vẫn giữ bàn trong danh sách chọn kể cả khi `TABLE_UPDATED_EVENT` đã cập nhật trạng thái bàn sau commit ở backend. Khi chọn lại bàn đó, `Checkout` khôi phục nguyên trạng thái và bỏ qua invalidation theo `refresh` khi đang `uncertain`; chỉ xóa trạng thái khi thanh toán/tra lại thành công hoặc gặp lỗi `< 500`.
+
+Test thứ tư trong `tests/cashier-ui.test.ts` giả lập backend đã ghi hóa đơn nhưng response đầu bị mất, chuyển sang B02 để `Checkout` B01 bị unmount, quay lại B01 và thử xác nhận lại — xác nhận hai lần gửi dùng chung `request_id`, `quote_key` và payload, không gọi lại `invoice-preview` và DB chỉ có 1 hóa đơn.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
@@ -67,8 +73,9 @@ Một test hồi quy mới trong `tests/workspace-ui.test.ts` giữ request đ�
 - Chromium với API thật và PGlite riêng: KDS 1024×768 gặp HTTP 500 hiển thị đúng lỗi bộ đếm và Thử lại phục hồi số thật; 1440×900 kiểm tra thêm Làm mới có queue cũ → đang tải → lỗi → Thử lại thành công. Không có lỗi JavaScript chưa xử lý hoặc tràn ngang trang.
 - Windows: bản UI `de40106` đã đạt 45/45 test PostgreSQL 16.16 và npm audit; bằng chứng lịch sử ở phần bên dưới.
 - Windows (bản sửa P2 Empty của KDS, `0468ddb`): 47/47 test đạt trên PostgreSQL 16.16.
-- Windows (bản sửa P2 checkout): check, build và 50/50 test đạt trên PostgreSQL 16.16.
-- Windows (bản sửa P3 KDS): check, build và 51/51 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P2 checkout, `fc82a89`): check, build và 50/50 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P3 KDS, `a025b46`): check, build và 51/51 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P2 giữ `request_id` khi checkout chưa xác định kết quả): check, build và 52/52 test đạt trên PGlite (chờ xác nhận thêm trên PostgreSQL 16 / CI).
 - Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 

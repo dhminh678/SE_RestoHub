@@ -127,3 +127,53 @@ test('POS bỏ qua callback checkout cũ khi yêu cầu mở hóa đơn khác đ
     assert.equal(rows[0].n,1,'The old checkout still completes correctly in the backend');
   } finally {releaseCheckout();releaseHistory();}
 });
+
+test('POS giữ nguyên request_id, quote_key và payload khi mất phản hồi rồi chuyển bàn và quay lại thử xác nhận lại',async(t)=>{
+  const ui=await setupWebTest(t);
+  const f=await seedRestaurant(ui.api);
+  const path=`/api/visits/${f.visits[0].id}/checkout`;
+  let dropped=false;
+  await ui.mount(f.sessions.cashier,async(request)=>{
+    if(request.url.pathname===path && request.init?.method==='POST' && !dropped){
+      dropped=true;
+      const response=await request.next();
+      await response.arrayBuffer();
+      throw new TypeError('Mất phản hồi sau khi server đã ghi hóa đơn');
+    }
+    return request.next();
+  });
+  await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+  await ui.click('Bàn B01',true);await ui.click('Xem tiền thanh toán');
+  await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+  await ui.fill('Tiền khách đưa (VNĐ)','200000');await ui.check('confirm_pending');
+  await ui.click('Xác nhận đã nhận tiền');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Thử xác nhận lại')===true);
+  assert.equal(ui.field('Tiền khách đưa (VNĐ)').disabled,true);
+  assert.equal(ui.button('Bàn B02',true).disabled,false);
+
+  // Switch away to B02 so B01's Checkout component unmounts, then return to B01.
+  await ui.click('Bàn B02',true);
+  await ui.waitFor(()=>ui.container.querySelector('.invoice-heading h3')?.textContent==='Bàn B02');
+  assert.equal(ui.container.textContent?.includes('Thử xác nhận lại'),false);
+
+  ui.intercept(undefined);
+  await ui.click('Bàn B01',true);
+  await ui.waitFor(()=>ui.container.querySelector('.invoice-heading h3')?.textContent==='Bàn B01'
+    && ui.container.textContent?.includes('Thử xác nhận lại')===true);
+  assert.equal(ui.field('Tiền khách đưa (VNĐ)').value,'200000');
+  assert.equal(ui.field('Tiền khách đưa (VNĐ)').disabled,true);
+  const confirmBox=ui.container.querySelector<HTMLInputElement>('input[name="confirm_pending"]');
+  assert.equal(confirmBox?.checked,true);
+  assert.equal(confirmBox?.disabled,true);
+
+  await ui.click('Thử xác nhận lại');
+  await ui.waitFor(()=>ui.container.querySelector('.printable')!==null);
+  assert.match(ui.container.querySelector('.printable')!.textContent!,/Bàn B01/);
+  const attempts=ui.requests.filter((request)=>request.path===path && request.method==='POST');
+  assert.equal(attempts.length,2);
+  assert.deepEqual(attempts[0].body,attempts[1].body);
+  assert.equal(ui.requests.filter((request)=>request.path===`/api/visits/${f.visits[0].id}/invoice-preview`).length,1);
+  await ui.unmount();
+  const {rows}=await ui.db.query('SELECT count(*)::int AS n FROM invoices WHERE visit_id=$1',[f.visits[0].id]);
+  assert.equal(rows[0].n,1);
+});
