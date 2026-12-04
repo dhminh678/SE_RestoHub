@@ -1,4 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+
+export const HeaderSlot = createContext<HTMLElement | null>(null);
+
+// Screens keep ownership of their controls while placing them in the shared header.
+export function HeaderActions({ children }: { children: ReactNode }) {
+  const target = useContext(HeaderSlot);
+  return target ? createPortal(children, target) : <>{children}</>;
+}
 
 export type ScreenProps = { refresh: number; reload: () => void };
 
@@ -24,15 +33,34 @@ export function useAction(reload: () => void) {
   return { run,busy,message,error };
 }
 
-export function Feedback({ error, message }: { error?: string; message?: string }) {
+export function Feedback({ error, message, busy }: { error?: string; message?: string; busy?: boolean }) {
   if (error) return <p className="notice error" role="alert">{error}</p>;
+  if (busy) return <p className="notice loading" role="status">Đang xử lý yêu cầu…</p>;
   if (message) return <p className="notice" role="status">{message}</p>;
   return null;
 }
 
-export function Grid({ columns,rows }: { columns: string[]; rows: ReactNode[][] }) {
-  if (!rows.length) return <p className="empty">Chưa có dữ liệu.</p>;
-  return <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
+type DataResult = { loading?: boolean; error?: string } | null;
+
+export function DataState({ source, empty, emptyMessage = 'Chưa có dữ liệu.', retry }: {
+  source: DataResult; empty?: boolean; emptyMessage?: string; retry?: () => void;
+}) {
+  if (!source || source.loading) return <p className="notice loading" role="status">Đang tải dữ liệu…</p>;
+  if (source.error) return <div className="data-error"><Feedback error={source.error}/>
+    {retry && <button type="button" className="secondary" onClick={retry}>Thử lại</button>}</div>;
+  if (empty) return <p className="empty">{emptyMessage}</p>;
+  return null;
+}
+
+export function Grid({ columns, rows, source, emptyMessage = 'Chưa có dữ liệu.' }: {
+  columns: string[]; rows: ReactNode[][]; source?: DataResult; emptyMessage?: string;
+}) {
+  if (source?.error) return <Feedback error={source.error}/>;
+  if (!rows.length) return source === null || source?.loading
+    ? <p className="notice loading" role="status">Đang tải dữ liệu…</p>
+    : <p className="empty">{emptyMessage}</p>;
+  return <div className="table-scroll" tabIndex={0} aria-label="Bảng dữ liệu" aria-busy={source?.loading}>
+    <table><thead><tr>{columns.map((column) => <th key={column} scope="col">{column}</th>)}</tr></thead>
     <tbody>{rows.map((row,i) => <tr key={i}>{row.map((value,j) => <td key={j}>{value}</td>)}</tr>)}</tbody>
   </table></div>;
 }
@@ -41,8 +69,20 @@ export function Field({ label,children }: { label: string; children: ReactNode }
   return <label><span>{label}</span>{children}</label>;
 }
 
-export function Panel({ title,children }: { title: string; children: ReactNode }) {
-  return <section className="panel"><h2>{title}</h2>{children}</section>;
+export function Panel({ title, children, className = '', description, actions }: {
+  title: string; children: ReactNode; className?: string; description?: string; actions?: ReactNode;
+}) {
+  return <section className={`panel ${className}`} aria-label={title}>
+    <div className="panel-heading"><div><h2>{title}</h2>{description && <small>{description}</small>}</div>{actions}</div>
+    {children}</section>;
+}
+
+export function FilterChips({ label, value, items, change }: {
+  label: string; value: string; items: { value: string; label: string }[]; change: (value: string) => void;
+}) {
+  return <div className="filter-chips" role="group" aria-label={label}>{items.map((item) =>
+    <button type="button" key={item.value} className="filter-chip" aria-pressed={value === item.value}
+      onClick={() => change(item.value)}>{item.label}</button>)}</div>;
 }
 
 export function formValues(form: HTMLFormElement) {
