@@ -4,12 +4,21 @@ import { permit } from './auth.js';
 import type { Database } from './db.js';
 import { HttpError } from './http.js';
 
+function parsePeriod(query: unknown) {
+  const b = z.object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    group: z.enum(['day', 'week', 'month']).default('day'),
+  }).parse(query);
+  const days = (Date.parse(b.to) - Date.parse(b.from)) / 86_400_000;
+  if (days < 1 || days > 365) throw new HttpError(400, 'Chọn kỳ từ 1 đến 365 ngày');
+  return b;
+}
+
 export function reportRoutes(db: Database) {
   const router = Router();
   router.get('/reports/revenue', permit('MANAGER'), async (req,res) => {
-    const b = z.object({ from: z.iso.date(), to: z.iso.date(), group: z.enum(['day','week','month']).default('day') }).parse(req.query);
-    const days = (Date.parse(b.to)-Date.parse(b.from))/86_400_000;
-    if (days < 1 || days > 365) throw new HttpError(400,'Chọn kỳ từ 1 đến 365 ngày');
+    const b = parsePeriod(req.query);
     const { rows } = await db.query(`
       WITH period AS (
         SELECT $1::date AS day_from,$2::date AS day_to
@@ -34,6 +43,32 @@ export function reportRoutes(db: Database) {
         COALESCE((SELECT jsonb_agg(to_jsonb(top_items) ORDER BY quantity::numeric DESC,menu_item_id) FROM top_items),'[]') AS top_items
     `, [b.from,b.to,b.group]);
     res.json(rows[0]);
+  });
+  router.get('/reports/peak-hours', permit('MANAGER'), async (req, res) => {
+    const b = parsePeriod(req.query);
+    const { rows } = await db.query<{ hour: number; visits: number }>(`
+      WITH period AS (
+        SELECT $1::date AS day_from, $2::date AS day_to
+      ), counts AS (
+        SELECT EXTRACT(HOUR FROM v.opened_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::int AS hour,
+          count(*)::int AS visits
+        FROM table_visits v, period p
+        WHERE v.opened_at >= p.day_from::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
+          AND v.opened_at < p.day_to::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'
+        GROUP BY 1
+      )
+      SELECT h.hour::int AS hour, COALESCE(c.visits, 0)::int AS visits
+      FROM generate_series(0, 23) AS h(hour)
+      LEFT JOIN counts c ON c.hour = h.hour
+      ORDER BY h.hour
+    `, [b.from, b.to]);
+    res.json({
+      from: b.from,
+      to: b.to,
+      timezone: 'Asia/Ho_Chi_Minh',
+      unit: 'lượt phục vụ',
+      hours: rows,
+    });
   });
   return router;
 }

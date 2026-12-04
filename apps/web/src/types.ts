@@ -98,6 +98,15 @@ export type Report = {
   top_items: { item_name: string; quantity: string }[];
 };
 
+export type PeakHourPoint = { hour: number; visits: number };
+export type PeakHoursReport = {
+  from: string;
+  to: string;
+  timezone: string;
+  unit: string;
+  hours: PeakHourPoint[];
+};
+
 export type DiscountType = 'FIXED' | 'PERCENT';
 export type Voucher = {
   id: string;
