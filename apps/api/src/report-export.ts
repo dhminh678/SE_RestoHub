@@ -71,7 +71,6 @@ export async function buildRevenueWorkbook(input: ExportReportInput): Promise<Bu
   summary.addRow(['Tổng doanh thu (VNĐ)', Number(input.revenue.revenue)]);
   summary.addRow(['Số hóa đơn đã thanh toán', input.revenue.invoices]);
   summary.addRow(['Khách đã phục vụ', Number(input.revenue.guests)]);
-  summary.addRow(['Bàn đang phục vụ', input.revenue.occupied_tables]);
   summary.addRow([]);
 
   const seriesHeader = summary.addRow(['Kỳ', 'Số hóa đơn', 'Doanh thu (VNĐ)']);
@@ -110,12 +109,68 @@ export async function buildRevenueWorkbook(input: ExportReportInput): Promise<Bu
   return Buffer.from(arrayBuffer);
 }
 
+type CellAlign = 'left' | 'right' | 'center';
+
+function drawTable(
+  doc: PDFKit.PDFDocument,
+  headers: string[],
+  rows: string[][],
+  widths: number[],
+  aligns: CellAlign[],
+) {
+  const startX = doc.page.margins.left;
+  const rowHeight = 22;
+  const bottomLimit = doc.page.height - doc.page.margins.bottom;
+
+  const drawRow = (cells: string[], y: number, isHeader: boolean, zebra: boolean) => {
+    let x = startX;
+    doc.save();
+    for (let i = 0; i < cells.length; i++) {
+      const w = widths[i];
+      doc.rect(x, y, w, rowHeight)
+        .fillAndStroke(isHeader ? '#24372f' : zebra ? '#f6f8f6' : '#ffffff', '#d7dfd9');
+      doc.fillColor(isHeader ? '#ffffff' : '#1b2620')
+        .font(isHeader ? 'Bold' : 'Regular')
+        .fontSize(9);
+      doc.text(cells[i], x + 6, y + 6, {
+        width: w - 12,
+        height: rowHeight - 8,
+        align: aligns[i] ?? 'left',
+        ellipsis: true,
+      });
+      x += w;
+    }
+    doc.restore();
+  };
+
+  let y = doc.y;
+  if (y + rowHeight * 2 > bottomLimit) {
+    doc.addPage();
+    y = doc.page.margins.top;
+  }
+  drawRow(headers, y, true, false);
+  y += rowHeight;
+
+  for (let r = 0; r < rows.length; r++) {
+    if (y + rowHeight > bottomLimit) {
+      doc.addPage();
+      y = doc.page.margins.top;
+      drawRow(headers, y, true, false);
+      y += rowHeight;
+    }
+    drawRow(rows[r], y, false, r % 2 === 1);
+    y += rowHeight;
+  }
+  doc.x = startX;
+  doc.y = y + 10;
+}
+
 /**
- * Generates a PDF buffer with embedded Unicode fonts for Vietnamese labels.
+ * Generates a styled PDF buffer with embedded Unicode fonts for Vietnamese labels.
  */
 export function buildRevenuePdf(input: ExportReportInput): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: 'A4', margin: 42 });
+    const doc = new PDFDocument({ size: 'A4', margin: 40 });
     const chunks: Buffer[] = [];
     doc.on('data', (chunk: Buffer) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -124,52 +179,99 @@ export function buildRevenuePdf(input: ExportReportInput): Promise<Buffer> {
     doc.registerFont('Regular', FONT_REGULAR);
     doc.registerFont('Bold', FONT_BOLD);
 
-    doc.font('Bold').fontSize(16).text('Báo cáo doanh thu RestoHub');
+    const contentWidth = doc.page.width - doc.page.margins.left - doc.page.margins.right;
+    const left = doc.page.margins.left;
+
+    // Header banner
+    doc.save();
+    doc.roundedRect(left, 36, contentWidth, 58, 6).fill('#24372f');
+    doc.fillColor('#ffffff').font('Bold').fontSize(15)
+      .text('RestoHub · Báo cáo doanh thu', left + 14, 46, { width: contentWidth - 28 });
+    doc.fillColor('#d6e6d3').font('Regular').fontSize(9.5)
+      .text(
+        `Kỳ báo cáo: từ ${input.from} đến trước ${input.to} (Asia/Ho_Chi_Minh)  |  Nhóm theo: ${GROUP_LABELS[input.group]}`,
+        left + 14,
+        69,
+        { width: contentWidth - 28 },
+      );
+    doc.restore();
+
+    // 3 Summary metric cards
+    const cardGap = 10;
+    const cardWidth = (contentWidth - cardGap * 2) / 3;
+    const cardY = 108;
+    const cards: [string, string][] = [
+      ['Tổng doanh thu', formatVnd(input.revenue.revenue)],
+      ['Hóa đơn đã thanh toán', String(input.revenue.invoices)],
+      ['Khách đã phục vụ', String(input.revenue.guests)],
+    ];
+    doc.save();
+    cards.forEach(([label, value], idx) => {
+      const cx = left + idx * (cardWidth + cardGap);
+      doc.roundedRect(cx, cardY, cardWidth, 48, 5).fillAndStroke('#f5f7f5', '#cfd8d1');
+      doc.fillColor('#4e5d54').font('Regular').fontSize(8.5).text(label, cx + 10, cardY + 9, { width: cardWidth - 20 });
+      doc.fillColor('#1b2620').font('Bold').fontSize(12.5).text(value, cx + 10, cardY + 24, { width: cardWidth - 20 });
+    });
+    doc.restore();
+
+    doc.x = left;
+    doc.y = cardY + 62;
+
+    // Doanh thu theo kỳ
+    doc.fillColor('#24372f').font('Bold').fontSize(11.5).text('Doanh thu theo kỳ');
     doc.moveDown(0.3);
-    doc.font('Regular').fontSize(10)
-      .text(`Kỳ báo cáo: từ ${input.from} đến trước ${input.to} (Asia/Ho_Chi_Minh)`)
-      .text(`Nhóm theo: ${GROUP_LABELS[input.group]}`);
+    const seriesRows = input.revenue.series.length
+      ? input.revenue.series.map((r) => [r.period, String(r.invoices), formatVnd(r.revenue)])
+      : [['Không có hóa đơn đã thanh toán trong kỳ đã chọn.', '0', formatVnd(0)]];
+    drawTable(
+      doc,
+      ['Kỳ', 'Số hóa đơn', 'Doanh thu'],
+      seriesRows,
+      [contentWidth * 0.45, contentWidth * 0.22, contentWidth * 0.33],
+      ['left', 'right', 'right'],
+    );
 
-    doc.moveDown(0.8);
-    doc.font('Bold').fontSize(12).text('Tổng quan');
-    doc.font('Regular').fontSize(10)
-      .text(`• Tổng doanh thu: ${formatVnd(input.revenue.revenue)}`)
-      .text(`• Số hóa đơn đã thanh toán: ${input.revenue.invoices}`)
-      .text(`• Khách đã phục vụ: ${input.revenue.guests}`)
-      .text(`• Bàn đang phục vụ: ${input.revenue.occupied_tables}`);
+    // Món bán chạy
+    doc.fillColor('#24372f').font('Bold').fontSize(11.5).text('Món bán chạy');
+    doc.moveDown(0.3);
+    const topRows = input.revenue.top_items.length
+      ? input.revenue.top_items.map((item, idx) => [String(idx + 1), item.item_name, String(item.quantity)])
+      : [['—', 'Không có dữ liệu món bán chạy trong kỳ đã chọn.', '0']];
+    drawTable(
+      doc,
+      ['#', 'Tên món', 'Số suất'],
+      topRows,
+      [contentWidth * 0.1, contentWidth * 0.68, contentWidth * 0.22],
+      ['center', 'left', 'right'],
+    );
 
-    doc.moveDown(0.8);
-    doc.font('Bold').fontSize(12).text('Doanh thu theo kỳ');
-    doc.font('Regular').fontSize(10);
-    if (input.revenue.series.length === 0) {
-      doc.text('Không có hóa đơn đã thanh toán trong kỳ đã chọn.');
-    } else {
-      for (const row of input.revenue.series) {
-        doc.text(`• ${row.period}: ${row.invoices} hóa đơn — ${formatVnd(row.revenue)}`);
-      }
-    }
-
-    doc.moveDown(0.8);
-    doc.font('Bold').fontSize(12).text('Món bán chạy');
-    doc.font('Regular').fontSize(10);
-    if (input.revenue.top_items.length === 0) {
-      doc.text('Không có dữ liệu món bán chạy trong kỳ đã chọn.');
-    } else {
-      for (const item of input.revenue.top_items) {
-        doc.text(`• ${item.item_name}: ${item.quantity} suất`);
-      }
-    }
-
-    doc.moveDown(0.8);
-    doc.font('Bold').fontSize(12).text('Khung giờ cao điểm (Asia/Ho_Chi_Minh · đơn vị: lượt phục vụ)');
-    doc.font('Regular').fontSize(9.5);
+    // Khung giờ cao điểm (2 cột song song 00h-11h và 12h-23h)
+    doc.fillColor('#24372f').font('Bold').fontSize(11.5)
+      .text('Khung giờ cao điểm (Giờ Việt Nam · đơn vị: lượt phục vụ)');
     const totalVisits = input.peakHours.hours.reduce((sum, h) => sum + h.visits, 0);
     if (totalVisits === 0) {
-      doc.text('Không có lượt phục vụ trong kỳ đã chọn (tất cả 24 khung giờ bằng 0).');
+      doc.fillColor('#55615b').font('Regular').fontSize(9)
+        .text('Không có lượt phục vụ trong kỳ đã chọn (tất cả 24 khung giờ bằng 0).');
     }
-    for (const h of input.peakHours.hours) {
-      doc.text(`${formatHourRange(h.hour)}: ${h.visits} lượt`);
+    doc.moveDown(0.3);
+    const peakRows: string[][] = [];
+    for (let i = 0; i < 12; i++) {
+      const am = input.peakHours.hours[i];
+      const pm = input.peakHours.hours[i + 12];
+      peakRows.push([
+        formatHourRange(am.hour),
+        `${am.visits} lượt`,
+        formatHourRange(pm.hour),
+        `${pm.visits} lượt`,
+      ]);
     }
+    drawTable(
+      doc,
+      ['Khung giờ (00h–11h)', 'Lượt phục vụ', 'Khung giờ (12h–23h)', 'Lượt phục vụ'],
+      peakRows,
+      [contentWidth * 0.28, contentWidth * 0.22, contentWidth * 0.28, contentWidth * 0.22],
+      ['left', 'right', 'left', 'right'],
+    );
 
     doc.end();
   });
