@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import ExcelJS from 'exceljs';
 import { setupTestApp } from './support.js';
 
 test('Reports · phân quyền, validate kỳ báo cáo và múi giờ Asia/Ho_Chi_Minh', async (t) => {
@@ -151,4 +152,113 @@ test('Reports · thống kê khung giờ cao điểm theo giờ Việt Nam, kỳ
   assert.equal(bothDays.hours[0].visits, 1);
   assert.equal(bothDays.hours[12].visits, 2);
   assert.equal(bothDays.hours[23].visits, 1);
+});
+
+test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, tiếng Việt và kỳ rỗng', async (t) => {
+  const { api, base, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const chefToken = await login('chef');
+  const cashierToken = await login('cashier');
+
+  const exportFile = (token: string | undefined, query: string) =>
+    fetch(`${base}/api/reports/export?${query}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+
+  // Phân quyền & validate tham số
+  assert.equal((await exportFile(undefined, 'format=xlsx&from=2026-05-01&to=2026-05-02')).status, 401);
+  assert.equal((await exportFile(waiterToken, 'format=xlsx&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(chefToken, 'format=pdf&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(cashierToken, 'format=pdf&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(managerToken, 'format=csv&from=2026-05-01&to=2026-05-02')).status, 400);
+  assert.equal((await exportFile(managerToken, 'format=xlsx&from=2026-05-02&to=2026-05-02')).status, 400);
+
+  // Kỳ rỗng -> cả .xlsx và .pdf đều trả về hợp lệ với thông báo kỳ rỗng
+  const emptyXlsxRes = await exportFile(managerToken, 'format=xlsx&from=2026-06-01&to=2026-06-02&group=day');
+  assert.equal(emptyXlsxRes.status, 200);
+  assert.equal(
+    emptyXlsxRes.headers.get('content-type'),
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  assert.match(emptyXlsxRes.headers.get('content-disposition') ?? '', /bao-cao-doanh-thu-2026-06-01-2026-06-02\.xlsx/);
+
+  const emptyWb = new ExcelJS.Workbook();
+  await emptyWb.xlsx.load(await emptyXlsxRes.arrayBuffer());
+  const emptySheet = emptyWb.getWorksheet('Doanh thu');
+  assert.ok(emptySheet);
+  const emptyRows = emptySheet.getSheetValues().flat().map((v) => String(v ?? ''));
+  assert.ok(emptyRows.some((v) => v.includes('Báo cáo doanh thu RestoHub')));
+  assert.ok(emptyRows.some((v) => v.includes('Không có hóa đơn đã thanh toán trong kỳ đã chọn.')));
+  assert.equal(emptyWb.getWorksheet('Khung giờ cao điểm')?.rowCount, 28); // 4 header/meta rows + 24 giờ
+
+  const emptyPdfRes = await exportFile(managerToken, 'format=pdf&from=2026-06-01&to=2026-06-02&group=day');
+  assert.equal(emptyPdfRes.status, 200);
+  assert.equal(emptyPdfRes.headers.get('content-type'), 'application/pdf');
+  const emptyPdfBytes = new Uint8Array(await emptyPdfRes.arrayBuffer());
+  assert.equal(Buffer.from(emptyPdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+
+  // Nạp dữ liệu thật và đối chiếu với dashboard
+  const table = await api('/tables', 201, managerToken, { table_number: 'B01', capacity: 4 });
+  const cat = await api('/menu-categories', 201, managerToken, { name: 'Đặc sản' });
+  const dish = await api('/menu-items', 201, managerToken, {
+    code: 'DS01',
+    name: 'Phở bò đặc biệt',
+    category_id: cat.id,
+    sale_price: '75000',
+  });
+  const cashier = await api('/auth/me', 200, cashierToken);
+  const waiter = await api('/auth/me', 200, waiterToken);
+
+  const paidAt = '2026-05-10T05:00:00Z'; // 12:00+07
+  const v = (
+    await db.query<{ id: string }>(
+      'INSERT INTO table_visits(table_id, guest_count, opened_by, opened_at, closed_at) VALUES($1, 3, $2, $3, $3) RETURNING id',
+      [table.id, waiter.id, paidAt],
+    )
+  ).rows[0];
+  const ord = (
+    await db.query<{ id: string }>(
+      'INSERT INTO orders(code, request_id, request_hash, visit_id, created_by, created_at, sent_at) VALUES($1, $2, $3, $4, $5, $6, $6) RETURNING id',
+      [`ORD-${randomUUID().slice(0, 8)}`, randomUUID(), '0'.repeat(64), v.id, waiter.id, paidAt],
+    )
+  ).rows[0];
+  const oi = (
+    await db.query<{ id: string }>(
+      "INSERT INTO order_items(order_id, menu_item_id, item_name, quantity, unit_price, status) VALUES($1, $2, $3, 2, '75000', 'SERVED') RETURNING id",
+      [ord.id, dish.id, dish.name],
+    )
+  ).rows[0];
+  const inv = (
+    await db.query<{ id: string }>(
+      `INSERT INTO invoices(code, visit_id, table_number, subtotal, discount_amount, payment_method, paid_at, paid_by, checkout_request_id, quote_key)
+       VALUES($1, $2, 'B01', 150000, 0, 'QR', $3, $4, $5, $6) RETURNING id`,
+      [`HD-${randomUUID().slice(0, 8)}`, v.id, paidAt, cashier.id, randomUUID(), 'b'.repeat(64)],
+    )
+  ).rows[0];
+  await db.query(
+    "INSERT INTO invoice_items(invoice_id, order_item_id, item_name, quantity, unit_price) VALUES($1, $2, $3, 2, '75000')",
+    [inv.id, oi.id, dish.name],
+  );
+
+  const dashboard = await api('/reports/revenue?from=2026-05-10&to=2026-05-11&group=day', 200, managerToken);
+  assert.equal(dashboard.revenue, '150000');
+
+  const xlsxRes = await exportFile(managerToken, 'format=xlsx&from=2026-05-10&to=2026-05-11&group=day');
+  assert.equal(xlsxRes.status, 200);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await xlsxRes.arrayBuffer());
+  const sheet = wb.getWorksheet('Doanh thu');
+  assert.ok(sheet);
+  const cells = sheet.getSheetValues().flat();
+  assert.ok(cells.includes(150000));
+  assert.ok(cells.includes('Phở bò đặc biệt'));
+  assert.ok(cells.includes('Tổng doanh thu (VNĐ)'));
+
+  const pdfRes = await exportFile(managerToken, 'format=pdf&from=2026-05-10&to=2026-05-11&group=day');
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+  const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
+  assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+  assert.ok(pdfBytes.byteLength > 1000);
 });

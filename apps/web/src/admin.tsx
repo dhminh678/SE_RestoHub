@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { currency,request,useData } from './api';
+import { currency, downloadFile, request, useData } from './api';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
@@ -82,6 +82,8 @@ const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400
 
 export function Reports({refresh}:ScreenProps) {
   const [filter,setFilter]=useState({ from:vietnamDate(0),to:vietnamDate(1),group:'day' });
+  const [exporting,setExporting]=useState<'xlsx' | 'pdf' | null>(null);
+  const [exportError,setExportError]=useState<string | null>(null);
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({ from:filter.from,to:filter.to })}`,refresh);
   const report=data?.value;
@@ -89,13 +91,33 @@ export function Reports({refresh}:ScreenProps) {
   const max=report?.series.reduce((m,item)=>Math.max(m,Number(item.revenue)),1) ?? 1;
   const maxVisits=peakHours?.hours.reduce((m,item)=>Math.max(m,item.visits),1) ?? 1;
   const totalVisits=peakHours?.hours.reduce((sum,item)=>sum+item.visits,0) ?? 0;
+
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    setExportError(null);
+    try {
+      const query = new URLSearchParams({ ...filter, format });
+      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${filter.from}-${filter.to}.${format}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Không thể xuất báo cáo');
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return <>
-    <Panel title="Kỳ báo cáo"><Feedback error={data?.error ?? peakHoursData?.error}/>
+    <Panel title="Kỳ báo cáo"><Feedback error={data?.error ?? peakHoursData?.error ?? exportError ?? undefined}/>
       <form className="fields" onSubmit={(e)=>{e.preventDefault();const b=formValues(e.currentTarget);setFilter({from:b.from,to:b.to,group:b.group});}}>
         <Field label="Từ ngày"><input type="date" name="from" defaultValue={filter.from} required/></Field>
         <Field label="Đến trước ngày"><input type="date" name="to" defaultValue={filter.to} required/></Field>
         <Field label="Nhóm theo"><select name="group"><option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button>Xem báo cáo</button>
+        <button type="button" className="secondary" disabled={exporting !== null} onClick={() => void handleExport('xlsx')}>
+          {exporting === 'xlsx' ? 'Đang xuất Excel...' : 'Xuất Excel (.xlsx)'}
+        </button>
+        <button type="button" className="secondary" disabled={exporting !== null} onClick={() => void handleExport('pdf')}>
+          {exporting === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF (.pdf)'}
+        </button>
       </form>
     </Panel>
     {report && <>

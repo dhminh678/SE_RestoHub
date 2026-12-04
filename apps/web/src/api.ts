@@ -25,6 +25,29 @@ export async function request<T>(path: string, body?: object, method = body ? 'P
   return data as T;
 }
 
+export async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  const token = getSession()?.token;
+  const response = await fetch(`${apiOrigin}/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('restohub.expired'));
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.error ?? 'Không thể tải tệp báo cáo');
+  }
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1] || fallbackName;
+  const blobUrl = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(blobUrl);
+}
+
 export function useData<T>(path: string | null, refresh: number) {
   const [result,setResult] = useState<{ path: string; value?: T; error?: string } | null>(null);
   useEffect(() => {
