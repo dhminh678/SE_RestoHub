@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import test from 'node:test';
+import { seedRestaurant } from './ui-fixtures.js';
+import { setupWebTest } from './web-support.js';
+
+test('POS giữ bàn đang thanh toán khi request chưa trả về, rồi mở đúng hóa đơn và cho chọn bàn khác',async(t)=>{
+  const ui=await setupWebTest(t);
+  const f=await seedRestaurant(ui.api);
+  const path=`/api/visits/${f.visits[0].id}/checkout`;
+  let release!:()=>void,started=false;
+  const gate=new Promise<void>((resolve)=>{release=resolve;});
+  await ui.mount(f.sessions.cashier,async(request)=>{
+    if(request.url.pathname===path && request.init?.method==='POST'){
+      started=true;
+      await gate;
+    }
+    return request.next();
+  });
+  await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+  await ui.click('Bàn B01',true);await ui.click('Xem tiền thanh toán');
+  await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+  await ui.fill('Tiền khách đưa (VNĐ)','200000');await ui.check('confirm_pending');
+  try {
+    await ui.click('Xác nhận đã nhận tiền');
+    await ui.waitFor(()=>started,'The checkout request must remain pending');
+    assert.equal(ui.button('Bàn B02',true).disabled,true,'Another table must be disabled while checkout is pending');
+    await ui.click('Bàn B02',true);
+    assert.equal(ui.container.querySelector('.invoice-heading h3')?.textContent,'Bàn B01');
+    assert.equal(ui.button('Bàn B01',true).getAttribute('aria-pressed'),'true');
+    assert.equal(ui.button('Bàn B02',true).getAttribute('aria-pressed'),'false');
+    await ui.click('Tra cứu hóa đơn');
+    await ui.waitFor(()=>ui.container.textContent?.includes(f.invoice.code)===true);
+    assert.equal(ui.button('Xem hóa đơn').disabled,true,'Opening history must not replace the pending checkout');
+    await ui.click('Xem hóa đơn');await ui.click('Thanh toán');
+    assert.equal(ui.container.querySelector('.invoice-heading h3')?.textContent,'Bàn B01');
+  } finally {release();}
+  await ui.waitFor(()=>ui.container.querySelector('.printable')!==null);
+  assert.match(ui.container.querySelector('.printable')!.textContent!,/Bàn B01/);
+  assert.equal(ui.button('Bàn B02',true).disabled,false);
+  assert.equal(ui.requests.filter((request)=>request.path===path && request.method==='POST').length,1);
+  await ui.click('Bàn B02',true);
+  await ui.waitFor(()=>ui.container.querySelector('.invoice-heading h3')?.textContent==='Bàn B02');
+  assert.equal(ui.container.querySelector('.printable'),null);
+  assert.equal(ui.requests.some((request)=>request.path===`/api/visits/${f.visits[1].id}/checkout`),false);
+  await ui.unmount();
+  const {rows}=await ui.db.query('SELECT visit_id,table_number FROM invoices WHERE visit_id IN ($1,$2)',[f.visits[0].id,f.visits[1].id]);
+  assert.deepEqual(rows,[{visit_id:f.visits[0].id,table_number:'B01'}]);
+});
+
+test('POS mở lại chọn bàn khi checkout bị từ chối và giữ dữ liệu để xem lại báo giá',async(t)=>{
+  const ui=await setupWebTest(t);
+  const f=await seedRestaurant(ui.api);
+  const path=`/api/visits/${f.visits[0].id}/checkout`;
+  let release!:()=>void,started=false;
+  const gate=new Promise<void>((resolve)=>{release=resolve;});
+  await ui.mount(f.sessions.cashier,async(request)=>{
+    if(request.url.pathname===path && request.init?.method==='POST'){
+      started=true;
+      await gate;
+    }
+    return request.next();
+  });
+  await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+  await ui.click('Bàn B01',true);await ui.click('Xem tiền thanh toán');
+  await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+  await ui.fill('Tiền khách đưa (VNĐ)','200000');await ui.check('confirm_pending');
+  try {
+    await ui.click('Xác nhận đã nhận tiền');
+    await ui.waitFor(()=>started);
+    assert.equal(ui.button('Bàn B02',true).disabled,true);
+    // Change the saved order while the original checkout payload is waiting.
+    await ui.act(async()=>{await ui.api(`/visits/${f.visits[0].id}/orders`,201,f.sessions.waiter.token,{
+      request_id:randomUUID(),send:true,items:[{menu_item_id:f.drink.id,quantity:1}],
+    });});
+  } finally {release();}
+  await ui.waitFor(()=>ui.container.querySelector('.checkout-panel [role="alert"]')!==null);
+  assert.match(ui.container.querySelector('.checkout-panel [role="alert"]')!.textContent!,/Hóa đơn đã thay đổi/);
+  assert.equal(ui.container.querySelector('.invoice-heading h3')?.textContent,'Bàn B01');
+  assert.equal(ui.button('Bàn B02',true).disabled,false);
+  assert.equal(ui.button('Xem hóa đơn').disabled,false);
+  await ui.click('Xem tiền thanh toán');
+  await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+  assert.equal(ui.field('Tiền khách đưa (VNĐ)').value,'200000');
+  await ui.click('Bàn B02',true);
+  await ui.waitFor(()=>ui.container.querySelector('.invoice-heading h3')?.textContent==='Bàn B02');
+  assert.equal(ui.container.querySelector('.printable'),null);
+  await ui.unmount();
+  const {rows}=await ui.db.query('SELECT count(*)::int AS n FROM invoices WHERE visit_id=$1',[f.visits[0].id]);
+  assert.equal(rows[0].n,0);
+});
+
+test('POS bỏ qua callback checkout cũ khi yêu cầu mở hóa đơn khác đã thay đổi lựa chọn',async(t)=>{
+  const ui=await setupWebTest(t);
+  const f=await seedRestaurant(ui.api);
+  const checkoutPath=`/api/visits/${f.visits[0].id}/checkout`,historyPath=`/api/invoices/${f.invoice.id}`;
+  let releaseCheckout!:()=>void,releaseHistory!:()=>void,checkoutStarted=false,historyStarted=false;
+  const checkoutGate=new Promise<void>((resolve)=>{releaseCheckout=resolve;});
+  const historyGate=new Promise<void>((resolve)=>{releaseHistory=resolve;});
+  await ui.mount(f.sessions.cashier,async(request)=>{
+    if(request.url.pathname===checkoutPath && request.init?.method==='POST'){
+      checkoutStarted=true;await checkoutGate;
+    }
+    if(request.url.pathname===historyPath){historyStarted=true;await historyGate;}
+    return request.next();
+  });
+  try {
+    await ui.waitFor(()=>ui.container.querySelectorAll('.pos-table').length===3 && ui.container.querySelector('.connection.online')!==null);
+    await ui.click('Tra cứu hóa đơn');
+    await ui.waitFor(()=>ui.container.textContent?.includes(f.invoice.code)===true);
+    // Start history lookup before checkout becomes busy, then delay its result.
+    await ui.click('Xem hóa đơn');await ui.waitFor(()=>historyStarted);
+    await ui.click('Thanh toán');await ui.click('Bàn B01',true);await ui.click('Xem tiền thanh toán');
+    await ui.waitFor(()=>ui.container.querySelector('.checkout-confirmation')!==null);
+    await ui.fill('Tiền khách đưa (VNĐ)','200000');await ui.check('confirm_pending');
+    await ui.click('Xác nhận đã nhận tiền');await ui.waitFor(()=>checkoutStarted);
+    releaseHistory();
+    await ui.waitFor(()=>ui.container.querySelector('.printable h2')?.textContent===f.invoice.code);
+    assert.match(ui.container.querySelector('.printable')!.textContent!,/Bàn B04/);
+    releaseCheckout();
+    await ui.waitFor(()=>!ui.button('Bàn B02',true).disabled,'The old checkout must finish and release the shared lock');
+    assert.equal(ui.container.querySelector('.printable h2')?.textContent,f.invoice.code,
+      'A completed checkout for B01 must not overwrite the newer B04 invoice selection');
+    assert.match(ui.container.querySelector('.printable')!.textContent!,/Bàn B04/);
+    await ui.unmount();
+    const {rows}=await ui.db.query('SELECT count(*)::int AS n FROM invoices WHERE visit_id=$1',[f.visits[0].id]);
+    assert.equal(rows[0].n,1,'The old checkout still completes correctly in the backend');
+  } finally {releaseCheckout();releaseHistory();}
+});

@@ -45,14 +45,22 @@ Khi toàn bộ queue rỗng, chỉ hiển thị thông báo chung “Chưa có m
 Khi queue có dữ liệu, cột không có món vẫn hiển thị Empty riêng; bộ lọc nhóm món vẫn hoạt động.
 Hai test hồi quy kiểm tra queue rỗng, cột rỗng khi queue có dữ liệu và trường hợp lọc nhóm không có món.
 
+## Sửa P2 — Khóa chọn bàn trong lúc xác nhận thanh toán
+
+`Cashier` giữ trạng thái `checkoutBusy`; `Checkout` bật trạng thái ngay trước request xác nhận và luôn trả lại trạng thái trong `finally`. Nút chọn bàn có cả `disabled` và guard trong `onClick`; nút mở hóa đơn lịch sử cũng bị khóa trong lúc request đang chạy. `visitRef` được cập nhật cùng mọi lần đổi/xóa lựa chọn; callback nhận rõ `paidVisit` và chỉ đổi UI nếu `visitRef.current === paidVisit`. Nếu một yêu cầu tra cứu đã chạy từ trước đổi lựa chọn, callback checkout cũ không ghi đè hóa đơn mới đang xem. Khi request bị từ chối, mở lại các nút và giữ dữ liệu để xem lại báo giá. Cơ chế báo giá và gửi lại cùng `request_id` giữ nguyên.
+
+Ba test mới trong `tests/cashier-ui.test.ts` kiểm tra khóa chuyển B01 sang B02 khi request đang chờ, mở đúng hóa đơn sau thành công, mở khóa/giữ tiền khách đưa sau khi báo giá bị từ chối và bỏ qua callback checkout cũ sau khi một request tra cứu đồng thời đổi lựa chọn. Hai test đầu đã thất bại trên mã gốc vì nút B02 chưa bị khóa. Test thứ ba đã thất bại trên bản chỉ khóa nút (49 test) vì callback cũ ghi đè hóa đơn B04 đang xem, sau đó đạt khi thêm guard bằng `visitRef`.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
-- `npm test` với PostgreSQL 16.16 thật trên Linux: 47/47 đạt sau khi thêm hai test KDS; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Cổng 24678 được chiếm có chủ đích, không phát sinh lỗi Vite WebSocket.
+- `npm test` với PostgreSQL 16.16 thật trên Linux: 50/50 đạt sau khi thêm ba test checkout; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Bản P2 Empty của KDS trước đó đã đạt 47/47 test; bản chỉ khóa nút đã đạt 49/49 nhưng chưa có lớp bảo vệ callback cũ.
 - Có kiểm tra thêm công suất bàn thật và hiển thị dòng món/tạm tính trước báo giá; xác nhận thanh toán vẫn bị khóa khi chưa có báo giá.
+- Chromium 1440×900 với API thật và PGlite riêng: giữ request checkout B01, thử bấm B02 và mở hóa đơn lịch sử; các nút bị khóa, response mở đúng hóa đơn B01 rồi cho chọn B02. Kiểm tra thêm request tra cứu đã chạy từ trước: callback checkout B02 không ghi đè hóa đơn B04 mới đang xem. Không tạo hóa đơn trùng, không có lỗi JavaScript chưa xử lý hoặc tràn ngang toàn trang.
 - Chromium với API thật và PGlite riêng: 6 màn hình ở kích thước mục tiêu; Login tại 1440/1024/390; các màn Inventory/KDS/POS ở 390; không tràn ngang toàn trang, không lỗi JavaScript chưa xử lý, thanh Gửi bếp không đè navigation.
 - Windows: bản UI `de40106` đã đạt 45/45 test PostgreSQL 16.16 và npm audit; bằng chứng lịch sử ở phần bên dưới.
-- Windows (bản sửa P2): 47/47 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P2 Empty của KDS, `0468ddb`): 47/47 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P2 checkout): check, build và 50/50 test đạt trên PostgreSQL 16.16.
 - Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 

@@ -174,9 +174,9 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.waitFor(()=>ui.container.querySelector('.printable')!==null);
     const attempts=ui.requests.filter((request)=>request.path===path && request.method==='POST');
     assert.equal(attempts.length,2);assert.deepEqual(attempts[0].body,attempts[1].body);
+    await ui.unmount();
     const {rows}=await ui.db.query('SELECT count(*)::int AS n FROM invoices WHERE visit_id=$1',[f.visits[2].id]);
     assert.equal(rows[0].n,1);
-    await ui.unmount();
   });
 
   await t.test('KDS hiển thị ba cột và thao tác chuyển trạng thái bằng API',async()=>{

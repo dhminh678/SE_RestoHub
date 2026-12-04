@@ -11,6 +11,9 @@ export function Cashier({refresh,reload}: ScreenProps) {
   const [visit,setVisit]=useState('');
   const [invoice,setInvoice]=useState<Invoice | null>(null);
   const [tab,setTab]=useState('payment');
+  const [checkoutBusy,setCheckoutBusy]=useState(false);
+  const visitRef=useRef('');
+  function selectVisit(nextVisit:string) {visitRef.current=nextVisit;setVisit(nextVisit);}
   const occupied=(tables?.value ?? []).filter((table)=>table.status==='OCCUPIED' && table.visit_id);
   const visible=occupied.filter((table)=>table.table_number.toLocaleLowerCase('vi').includes(term.toLocaleLowerCase('vi')));
   return <>
@@ -22,20 +25,26 @@ export function Cashier({refresh,reload}: ScreenProps) {
         <Field label="Tìm số bàn"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập số bàn…"/></Field>
         <DataState source={tables} empty={!visible.length} emptyMessage="Không có bàn đang phục vụ phù hợp." retry={reload}/>
         <div className="pos-tables">{visible.map((table)=><button type="button" key={table.id} className="pos-table"
-          aria-pressed={visit===table.visit_id} onClick={()=>{setVisit(table.visit_id!);setInvoice(null);}}>
+          disabled={checkoutBusy} aria-pressed={visit===table.visit_id} onClick={()=>{
+            if(checkoutBusy)return;
+            selectVisit(table.visit_id!);setInvoice(null);
+          }}>
           <span className="pos-table-symbol" aria-hidden="true"><Icon name="tables"/></span><span><strong>Bàn {table.table_number}</strong><small>Đang phục vụ · {table.capacity} chỗ</small>
             <TableAmount visit={table.visit_id!} refresh={refresh}/></span><span aria-hidden="true">›</span>
         </button>)}</div>
         <small className="pos-table-count">{occupied.length} bàn đang phục vụ</small>
       </Panel>
       <div className="pos-detail">
-        {visit ? <Checkout key={visit} visit={visit} tableNumber={occupied.find((table)=>table.visit_id===visit)?.table_number ?? ''} refresh={refresh} reload={reload} onPaid={(result)=>{setInvoice(result);setVisit('');}}/>
+        {visit ? <Checkout key={visit} visit={visit} tableNumber={occupied.find((table)=>table.visit_id===visit)?.table_number ?? ''} refresh={refresh} reload={reload} onBusyChange={setCheckoutBusy} onPaid={(paidVisit,result)=>{
+          if(visitRef.current!==paidVisit)return;
+          setInvoice(result);selectVisit('');
+        }}/>
           : invoice ? <InvoiceReceipt invoice={invoice}/>
           : <Panel title="Hóa đơn thanh toán"><div className="pos-empty"><span aria-hidden="true">▤</span><h3>Chọn một bàn để bắt đầu</h3>
             <p>Số tiền được lấy từ hệ thống ở bước xem trước thanh toán.</p></div></Panel>}
       </div>
     </div>
-    <div hidden={tab!=='history'}><InvoiceHistory refresh={refresh} reload={reload} open={(result)=>{setInvoice(result);setVisit('');setTab('payment');}}/></div>
+    <div hidden={tab!=='history'}><InvoiceHistory refresh={refresh} reload={reload} checkoutBusy={checkoutBusy} open={(result)=>{setInvoice(result);selectVisit('');setTab('payment');}}/></div>
   </>;
 }
 
@@ -48,7 +57,7 @@ function TableAmount({visit,refresh}: {visit:string;refresh:number}) {
   return <small className="pos-table-amount">Tiền món: {currency(amount)} · chưa giảm</small>;
 }
 
-function Checkout({visit,tableNumber,refresh,reload,onPaid}: ScreenProps & {visit:string;tableNumber:string;onPaid:(invoice:Invoice)=>void}) {
+function Checkout({visit,tableNumber,refresh,reload,onPaid,onBusyChange}: ScreenProps & {visit:string;tableNumber:string;onPaid:(paidVisit:string,invoice:Invoice)=>void;onBusyChange:(busy:boolean)=>void}) {
   const savedItems=useData<OrderItem[]>(`/visits/${visit}/order-items`,refresh);
   const action=useAction(()=>{});
   const [preview,setPreview]=useState<{quote:Quote;discounts:object} | null>(null);
@@ -108,10 +117,11 @@ function Checkout({visit,tableNumber,refresh,reload,onPaid}: ScreenProps & {visi
         const requestId=confirmation.current!.id;
         void action.run(async()=>{
           confirming.current=true;
+          onBusyChange(true);
           try {
             const result=await request<Invoice>(`/visits/${visit}/checkout`,{...confirmedPayload,request_id:requestId});
             confirming.current=false;setUncertain(false);
-            onPaid(result);reload();
+            onPaid(visit,result);reload();
           } catch (error) {
             // Keep the same quote/request_id for retry after an uncertain network result.
             if (error instanceof ApiError && error.status<500) {
@@ -122,6 +132,8 @@ function Checkout({visit,tableNumber,refresh,reload,onPaid}: ScreenProps & {visi
               setNotice('Chưa xác định được kết quả thanh toán. Bấm Thử xác nhận lại để tra lại cùng giao dịch, hoặc tra cứu hóa đơn đã lưu.');
             }
             throw error;
+          } finally {
+            onBusyChange(false);
           }
         },'Đã thanh toán');
       }}>
@@ -141,7 +153,7 @@ function Checkout({visit,tableNumber,refresh,reload,onPaid}: ScreenProps & {visi
   </Panel>;
 }
 
-function InvoiceHistory({refresh,reload,open}: ScreenProps & {open:(invoice:Invoice)=>void}) {
+function InvoiceHistory({refresh,reload,open,checkoutBusy}: ScreenProps & {open:(invoice:Invoice)=>void;checkoutBusy:boolean}) {
   const [code,setCode]=useState('');
   const history=useData<Invoice[]>(`/invoices?code=${encodeURIComponent(code)}`,refresh);
   const action=useAction(reload);
@@ -152,7 +164,7 @@ function InvoiceHistory({refresh,reload,open}: ScreenProps & {open:(invoice:Invo
     </form>
     <Grid source={history} columns={['Mã','Bàn','Thanh toán','Tổng tiền','']} rows={(history?.value ?? []).map((invoice)=>[
       invoice.code,invoice.table_number,dateTime(invoice.paid_at),currency(invoice.total_amount),
-      <button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(async()=>{
+      <button type="button" className="secondary" disabled={action.busy || checkoutBusy} onClick={()=>void action.run(async()=>{
         open(await request<Invoice>(`/invoices/${invoice.id}`));
       })}>Xem hóa đơn</button>,
     ])}/>
