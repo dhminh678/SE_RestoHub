@@ -51,16 +51,24 @@ Hai test hồi quy kiểm tra queue rỗng, cột rỗng khi queue có dữ li�
 
 Ba test mới trong `tests/cashier-ui.test.ts` kiểm tra khóa chuyển B01 sang B02 khi request đang chờ, mở đúng hóa đơn sau thành công, mở khóa/giữ tiền khách đưa sau khi báo giá bị từ chối và bỏ qua callback checkout cũ sau khi một request tra cứu đồng thời đổi lựa chọn. Hai test đầu đã thất bại trên mã gốc vì nút B02 chưa bị khóa. Test thứ ba đã thất bại trên bản chỉ khóa nút (49 test) vì callback cũ ghi đè hóa đơn B04 đang xem, sau đó đạt khi thêm guard bằng `visitRef`.
 
+## Sửa P3 — Trạng thái bộ đếm KDS khi tải lỗi
+
+Header KDS dùng cùng thứ tự trạng thái với `DataState`: chưa tải/đang tải → “Đang tải món chờ…”; tải lỗi → “Không tải được số món”; tải thành công → số dòng món khác `DONE`. Khi Làm mới bị lỗi sau lần tải thành công, lỗi được ưu tiên trước giá trị queue cũ; không hiển thị số cũ như dữ liệu còn hợp lệ. Nút Thử lại của `DataState` giữ nguyên.
+
+Một test hồi quy mới trong `tests/workspace-ui.test.ts` giữ request để kiểm tra trạng thái tải, trả HTTP 500 để kiểm tra lỗi và nút Thử lại, phục hồi bằng API thật, rồi lặp lại luồng Làm mới → lỗi với queue cũ đã có dữ liệu. Test thất bại đúng thông báo “Đang tải món chờ…” trên mã trước sửa và đạt sau sửa.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
-- `npm test` với PostgreSQL 16.16 thật trên Linux: 50/50 đạt sau khi thêm ba test checkout; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Bản P2 Empty của KDS trước đó đã đạt 47/47 test; bản chỉ khóa nút đã đạt 49/49 nhưng chưa có lớp bảo vệ callback cũ.
+- `npm test` với PostgreSQL 16.16 thật trên Linux: 51/51 đạt sau khi thêm test P3 bộ đếm KDS; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Bản P2 checkout trước đó đã đạt 50/50; bản P2 Empty của KDS đã đạt 47/47.
 - Có kiểm tra thêm công suất bàn thật và hiển thị dòng món/tạm tính trước báo giá; xác nhận thanh toán vẫn bị khóa khi chưa có báo giá.
 - Chromium 1440×900 với API thật và PGlite riêng: giữ request checkout B01, thử bấm B02 và mở hóa đơn lịch sử; các nút bị khóa, response mở đúng hóa đơn B01 rồi cho chọn B02. Kiểm tra thêm request tra cứu đã chạy từ trước: callback checkout B02 không ghi đè hóa đơn B04 mới đang xem. Không tạo hóa đơn trùng, không có lỗi JavaScript chưa xử lý hoặc tràn ngang toàn trang.
 - Chromium với API thật và PGlite riêng: 6 màn hình ở kích thước mục tiêu; Login tại 1440/1024/390; các màn Inventory/KDS/POS ở 390; không tràn ngang toàn trang, không lỗi JavaScript chưa xử lý, thanh Gửi bếp không đè navigation.
+- Chromium với API thật và PGlite riêng: KDS 1024×768 gặp HTTP 500 hiển thị đúng lỗi bộ đếm và Thử lại phục hồi số thật; 1440×900 kiểm tra thêm Làm mới có queue cũ → đang tải → lỗi → Thử lại thành công. Không có lỗi JavaScript chưa xử lý hoặc tràn ngang trang.
 - Windows: bản UI `de40106` đã đạt 45/45 test PostgreSQL 16.16 và npm audit; bằng chứng lịch sử ở phần bên dưới.
 - Windows (bản sửa P2 Empty của KDS, `0468ddb`): 47/47 test đạt trên PostgreSQL 16.16.
 - Windows (bản sửa P2 checkout): check, build và 50/50 test đạt trên PostgreSQL 16.16.
+- Windows (bản sửa P3 KDS): check, build và 51/51 test đạt trên PostgreSQL 16.16.
 - Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 

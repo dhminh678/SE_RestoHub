@@ -22,11 +22,14 @@ export function Kitchen({refresh,reload}: ScreenProps) {
   const displayCategory=menu?.error ? '' : category;
   const dishFor=(item:OrderItem)=>menu?.value?.find((dish)=>dish.id===item.menu_item_id);
   const pending=queue?.value?.filter((item)=>item.status!=='DONE').length;
+  const pendingLabel=!queue || queue.loading ? 'Đang tải món chờ…'
+    : queue.error ? 'Không tải được số món'
+    : <><strong>{pending ?? 0}</strong> món đang chờ</>;
   const stockControl=<details className="kds-stock" onToggle={(event)=>{if(event.currentTarget.open)setStockOpened(true);}}>
     <summary>Tạo phiếu xuất kho</summary>{stockOpened && <div className="kds-stock-popover"><KitchenStock refresh={refresh} reload={reload}/></div>}
   </details>;
   return <>
-    <HeaderActions><span className="kds-header-count"><Icon name="bell"/>{pending===undefined ? 'Đang tải món chờ…' : <><strong>{pending}</strong> món đang chờ</>}</span>{stockControl}</HeaderActions>
+    <HeaderActions><span className="kds-header-count"><Icon name="bell"/>{pendingLabel}</span>{stockControl}</HeaderActions>
     <Panel title="Danh sách món" className="kds-panel" description="Ưu tiên món chờ lâu nhất ở đầu mỗi danh sách."
       actions={<div className="kds-toolbar-actions"><FilterChips label="Nhóm món tại bếp" value={displayCategory} change={setCategory} items={[
         {value:'',label:'Tất cả nhóm'},...[...new Set((menu?.value ?? []).map((item)=>item.category))].map((name)=>({value:name,label:name})),

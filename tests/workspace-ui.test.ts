@@ -228,6 +228,52 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.unmount();
   });
 
+  await t.test('KDS bộ đếm phân biệt tải/lỗi, cho thử lại và báo lỗi khi Làm mới dữ liệu đã tải',async()=>{
+    let release!:()=>void,failing=true;
+    let gate=new Promise<void>((resolve)=>{release=resolve;});
+    const header=()=>ui.container.querySelector('.kds-header-count')!;
+    await ui.mount(f.sessions.chef,async(request)=>{
+      if(request.url.pathname==='/api/kitchen/queue'){
+        await gate;
+        if(failing)return Response.json({error:'Lỗi tải hàng đợi bếp'},{status:500});
+      }
+      return request.next();
+    });
+    try {
+      assert.match(header().textContent!,/Đang tải món chờ…/);
+      await ui.waitFor(()=>ui.container.querySelector('.connection.online')!==null);
+      await ui.act(async()=>release());
+      await ui.waitFor(()=>ui.container.querySelector('.kds-panel .data-error')!==null);
+      assert.match(header().textContent!,/Không tải được số món/);
+      assert.doesNotMatch(header().textContent!,/Đang tải món chờ…/);
+      assert.equal(header().querySelector('strong'),null);
+      assert.match(ui.container.querySelector('.kds-panel [role="alert"]')!.textContent!,/Lỗi tải hàng đợi bếp/);
+      assert.equal(ui.button('Thử lại').disabled,false);
+
+      failing=false;await ui.click('Thử lại');
+      await ui.waitFor(()=>header().querySelector('strong')!==null);
+      let queue:any[]=[];
+      await ui.act(async()=>{queue=await ui.api('/kitchen/queue',200,chef);});
+      const expected=String(queue.filter((item)=>item.status!=='DONE').length);
+      assert.equal(header().querySelector('strong')?.textContent,expected);
+      assert.equal(ui.container.querySelector('.kds-panel .data-error'),null);
+
+      failing=true;gate=new Promise<void>((resolve)=>{release=resolve;});
+      await ui.click('Làm mới');
+      assert.match(header().textContent!,/Đang tải món chờ…/);
+      await ui.act(async()=>release());
+      await ui.waitFor(()=>ui.container.querySelector('.kds-panel .data-error')!==null);
+      assert.match(header().textContent!,/Không tải được số món/);
+      assert.doesNotMatch(header().textContent!,/Đang tải món chờ…/);
+      assert.equal(header().querySelector('strong'),null,'A stale queue must not hide a refresh error');
+      assert.equal(ui.button('Thử lại').disabled,false);
+
+      failing=false;await ui.click('Thử lại');
+      await ui.waitFor(()=>header().querySelector('strong')?.textContent===expected);
+      assert.equal(ui.container.querySelector('.kds-panel .data-error'),null);
+    } finally {release();await ui.unmount();}
+  });
+
   await t.test('phiên bị thu hồi quay lại đăng nhập và giải thích lý do',async()=>{
     await ui.mount(f.sessions.manager);await ui.waitFor(()=>ui.container.querySelector('.metrics')!==null);
     await ui.act(async()=>{await ui.api('/auth/logout',204,manager,{});});
