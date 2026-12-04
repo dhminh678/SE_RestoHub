@@ -63,9 +63,12 @@ Một test hồi quy mới trong `tests/workspace-ui.test.ts` giữ request đ�
 
 Test thứ tư trong `tests/cashier-ui.test.ts` giả lập backend đã ghi hóa đơn nhưng response đầu bị mất, chuyển sang B02 để `Checkout` B01 bị unmount, quay lại B01 và thử xác nhận lại — xác nhận hai lần gửi dùng chung `request_id`, `quote_key` và payload, không gọi lại `invoice-preview` và DB chỉ có 1 hóa đơn.
 
+Test thứ năm trong `tests/cashier-ui.test.ts` nhấn `Làm mới` sau khi mất phản hồi để tải lại `/api/tables` khi B01 đã chuyển sang `CLEANING` trên backend, xác nhận B01 vẫn hiển thị trong danh sách từ `uncertainByVisit` với trạng thái chờ xác nhận lại, chuyển sang B02 rồi quay lại B01 và thử xác nhận thành công với đúng 1 hóa đơn trong DB.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
+- CI `verify` trên GitHub Actions (PostgreSQL 16) tại `013b63c`: `npm run check`, `npm run build`, `npm run db:migrate` và `npm test` (52/52) đều đạt; Vercel Preview thành công.
 - `npm test` với PostgreSQL 16.16 thật trên Linux: 51/51 đạt sau khi thêm test P3 bộ đếm KDS; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Bản P2 checkout trước đó đã đạt 50/50; bản P2 Empty của KDS đã đạt 47/47.
 - Có kiểm tra thêm công suất bàn thật và hiển thị dòng món/tạm tính trước báo giá; xác nhận thanh toán vẫn bị khóa khi chưa có báo giá.
 - Chromium 1440×900 với API thật và PGlite riêng: giữ request checkout B01, thử bấm B02 và mở hóa đơn lịch sử; các nút bị khóa, response mở đúng hóa đơn B01 rồi cho chọn B02. Kiểm tra thêm request tra cứu đã chạy từ trước: callback checkout B02 không ghi đè hóa đơn B04 mới đang xem. Không tạo hóa đơn trùng, không có lỗi JavaScript chưa xử lý hoặc tràn ngang toàn trang.
@@ -75,7 +78,8 @@ Test thứ tư trong `tests/cashier-ui.test.ts` giả lập backend đã ghi hó
 - Windows (bản sửa P2 Empty của KDS, `0468ddb`): 47/47 test đạt trên PostgreSQL 16.16.
 - Windows (bản sửa P2 checkout, `fc82a89`): check, build và 50/50 test đạt trên PostgreSQL 16.16.
 - Windows (bản sửa P3 KDS, `a025b46`): check, build và 51/51 test đạt trên PostgreSQL 16.16.
-- Windows (bản sửa P2 giữ `request_id` khi checkout chưa xác định kết quả): check, build và 52/52 test đạt trên PGlite (chờ xác nhận thêm trên PostgreSQL 16 / CI).
+- Windows (bản sửa P2 giữ `request_id`, `013b63c`): check, build và 52/52 test đạt trên PGlite (đã được xác nhận trên CI PostgreSQL 16 tại `013b63c`).
+- Windows (bổ sung test nhánh `Làm mới` danh sách bàn sau commit `013b63c`): check, build và 53/53 test đạt trên PGlite.
 - Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 
