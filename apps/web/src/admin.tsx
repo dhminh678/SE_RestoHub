@@ -112,14 +112,24 @@ export function Reports({refresh}:ScreenProps) {
     </>}
     {peakHours && <Panel title="Khung giờ cao điểm (Giờ Việt Nam · Asia/Ho_Chi_Minh)">
       <p className="muted">Đơn vị: {peakHours.unit}{totalVisits === 0 ? ' · Không có lượt phục vụ trong kỳ đã chọn.' : ''}</p>
-      <Grid columns={['Khung giờ','Lượt phục vụ','Biểu đồ']} rows={peakHours.hours.map((item)=>{
+      <div className="peak-chart" role="img" aria-label="Biểu đồ lượt phục vụ theo 24 khung giờ Việt Nam">
+        {peakHours.hours.map((item) => {
+          const hh = String(item.hour).padStart(2, '0');
+          const heightPct = item.visits === 0 ? 0 : Math.max(8, Math.round((100 * item.visits) / maxVisits));
+          return (
+            <div key={item.hour} className="peak-col" title={`${hh}:00–${hh}:59: ${item.visits} lượt phục vụ`}>
+              <span className="peak-count">{item.visits}</span>
+              <div className="peak-track">
+                <div className="peak-bar" style={{ height: `${heightPct}%` }} />
+              </div>
+              <span className="peak-hour">{hh}h</span>
+            </div>
+          );
+        })}
+      </div>
+      <Grid columns={['Khung giờ','Lượt phục vụ']} rows={peakHours.hours.map((item)=>{
         const hh=String(item.hour).padStart(2,'0');
-        return [
-          `${hh}:00–${hh}:59`,
-          item.visits,
-          <div className="bar-value"><span className="bar" aria-hidden="true" style={{width:`${item.visits===0 ? 0 : 100*item.visits/maxVisits}%`}}/>
-          <span>{item.visits} lượt</span></div>,
-        ];
+        return [`${hh}:00–${hh}:59`, item.visits];
       })}/>
     </Panel>}
   </>;
