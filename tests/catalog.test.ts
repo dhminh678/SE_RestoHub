@@ -418,6 +418,15 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   const root = createRoot(container);
 
   const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const waitFor = async <T>(probe: () => T | null | undefined | false): Promise<T> => {
+    const deadline = Date.now() + 3000;
+    while (true) {
+      const value = probe();
+      if (value) return value;
+      if (Date.now() >= deadline) throw new Error('Timed out waiting for UI update');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
 
   t.after(async () => {
     root.unmount();
@@ -437,16 +446,17 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   });
 
   root.render(React.createElement(MenuAdmin, { refresh: 0, reload: () => undefined }));
-  await flush();
 
   // Mở form sửa món đang có ảnh cũ
-  const editButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Sửa');
-  assert.ok(editButton);
+  const editButton = await waitFor(() =>
+    Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Sửa'),
+  );
   editButton.click();
-  await flush();
 
-  const urlInput = container.querySelector('input[name="image_url"]') as HTMLInputElement | null;
-  assert.ok(urlInput);
+  const urlInput = await waitFor(() => {
+    const el = container.querySelector('input[name="image_url"]') as HTMLInputElement | null;
+    return el?.value === oldUrl ? el : null;
+  });
   assert.equal(urlInput.value, oldUrl);
   assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
 
@@ -456,10 +466,12 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   const badFile = new win.File([new Uint8Array([1, 2, 3])], 'new.png', { type: 'image/png' });
   Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true });
   fileInput.dispatchEvent(new win.Event('change', { bubbles: true }));
-  await flush();
 
   // UI hiển thị đúng thông báo lỗi và giữ nguyên ảnh cũ
-  const alertText = container.querySelector('[role="alert"]')?.textContent ?? '';
+  const alertText = await waitFor(() => {
+    const text = container.querySelector('[role="alert"]')?.textContent ?? '';
+    return text.includes('Không thể lưu ảnh lên máy chủ lưu trữ') ? text : null;
+  });
   assert.match(alertText, /Không thể lưu ảnh lên máy chủ lưu trữ/);
   assert.equal(urlInput.value, oldUrl);
   assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
@@ -471,7 +483,7 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   const form = saveButton.closest('form');
   assert.ok(form);
   form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
-  await flush();
+  await waitFor(() => patchPayload);
 
   assert.ok(patchPayload);
   assert.equal((patchPayload as Record<string, unknown>).image_url, oldUrl);
