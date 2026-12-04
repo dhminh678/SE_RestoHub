@@ -91,8 +91,9 @@ Mặc định kiểm thử dùng PostgreSQL nhúng PGlite để chạy migration
 | Thành phần | Thiết lập |
 |---|---|
 | PostgreSQL | Tạo cơ sở dữ liệu Supabase hoặc PostgreSQL tương thích có extension `btree_gist`. Chạy `npm run db:migrate` với `DATABASE_URL` dành cho cơ sở dữ liệu triển khai. |
+| Lưu trữ ảnh thực đơn | Tạo bucket (ví dụ `menu-images`) trong **Supabase → Storage → New bucket** và bật **Public bucket** (hoặc cấu hình policy đọc công khai `SELECT` trên bucket) để trình duyệt tải được ảnh qua URL. Lấy `Project URL` (`SUPABASE_URL`) và khóa `service_role` (`SUPABASE_SERVICE_ROLE_KEY`) tại **Project Settings → API**, rồi khai báo cùng `SUPABASE_STORAGE_BUCKET` ở biến môi trường backend trên Render (tuyệt đối không đưa `service_role` vào frontend hoặc Git). |
 | Tài khoản ban đầu | Chạy `npm run db:bootstrap` cùng `DATABASE_URL`, `BOOTSTRAP_PASSWORD` và, nếu cần, `BOOTSTRAP_USERNAME` / `BOOTSTRAP_FULL_NAME`. |
-| API | Dùng cấu hình Render ở thư mục gốc (`render.yaml`). Khai báo `DATABASE_URL`, `JWT_SECRET` và `WEB_ORIGINS`. Danh sách `WEB_ORIGINS` gồm các origin giao diện, phân cách bằng dấu phẩy. `TRUST_PROXY_HOPS` theo số lớp proxy tin cậy thực tế. |
+| API | Dùng cấu hình Render ở thư mục gốc (`render.yaml`). Khai báo `DATABASE_URL`, `JWT_SECRET`, `WEB_ORIGINS`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` và `SUPABASE_STORAGE_BUCKET`. Danh sách `WEB_ORIGINS` gồm các origin giao diện, phân cách bằng dấu phẩy. `TRUST_PROXY_HOPS` theo số lớp proxy tin cậy thực tế. |
 | Frontend | Dùng cấu hình Vercel ở thư mục gốc (`vercel.json`). Đặt `VITE_API_URL` bằng origin HTTPS của API, ví dụ `https://api.example.com`, rồi build lại. |
 
 Cấu hình mẫu dành cho một tiến trình API. Các bước triển khai thực tế và chỉ tiêu tải/độ sẵn sàng cần được kiểm tra trên môi trường mục tiêu. Dữ liệu demo dành cho môi trường cục bộ. Tệp `.env` được bỏ qua bởi Git.

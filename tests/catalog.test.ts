@@ -3,6 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { readdir, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
 import sharp from 'sharp';
 import { HttpError } from '../apps/api/src/http.js';
 import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
@@ -336,4 +339,140 @@ test('Catalog · FR-MENU-01 món tạm ngưng không gọi mới được nhưng
     [invoice.id],
   );
   assert.deepEqual(rows, [{ item_name: 'Cá kho tộ', unit_price: '85000', quantity: 2 }]);
+});
+
+test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi upload ảnh thất bại', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost:5173',
+  });
+  const win = dom.window;
+  const prevGlobals = {
+    React: (globalThis as Record<string, unknown>).React,
+    window: globalThis.window,
+    document: globalThis.document,
+    sessionStorage: globalThis.sessionStorage,
+    fetch: globalThis.fetch,
+    Event: globalThis.Event,
+    FormData: globalThis.FormData,
+    createObjectURL: URL.createObjectURL,
+    revokeObjectURL: URL.revokeObjectURL,
+  };
+
+  Object.assign(globalThis, {
+    React,
+    window: win,
+    document: win.document,
+    sessionStorage: win.sessionStorage,
+    Event: win.Event,
+    FormData: win.FormData,
+  });
+  URL.createObjectURL = () => 'blob:http://localhost:5173/mock-preview';
+  URL.revokeObjectURL = () => undefined;
+
+  win.sessionStorage.setItem(
+    'restohub.session',
+    JSON.stringify({ token: 'test-token', user: { id: '1', full_name: 'Quản lý', role_code: 'MANAGER' } }),
+  );
+
+  const oldUrl = 'https://cdn.example.com/old-dish.webp';
+  let patchPayload: Record<string, unknown> | null = null;
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes('/api/menu-categories')) {
+      return new Response(JSON.stringify([{ id: '10', name: 'Hải sản' }]), { status: 200 });
+    }
+    if (url.includes('/api/menu-items?')) {
+      return new Response(
+        JSON.stringify([
+          {
+            id: '1',
+            code: 'HS01',
+            name: 'Tôm hấp',
+            category: 'Hải sản',
+            category_id: '10',
+            sale_price: '150000',
+            is_available: true,
+            description: null,
+            image_url: oldUrl,
+          },
+        ]),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith('/api/menu-images') && init?.method === 'POST') {
+      return new Response(JSON.stringify({ error: 'Không thể lưu ảnh lên máy chủ lưu trữ' }), { status: 502 });
+    }
+    if (url.endsWith('/api/menu-items/1') && init?.method === 'PATCH') {
+      patchPayload = JSON.parse(String(init.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ id: '1', ...patchPayload }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+  }) as typeof fetch;
+
+  const adminModulePath = '../apps/web/src/admin.tsx';
+  const { MenuAdmin } = (await import(adminModulePath)) as {
+    MenuAdmin: React.ComponentType<{ refresh: number; reload: () => void }>;
+  };
+  const container = win.document.getElementById('root')!;
+  const root = createRoot(container);
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  t.after(async () => {
+    root.unmount();
+    await flush();
+    dom.window.close();
+    Object.assign(globalThis, {
+      React: prevGlobals.React,
+      window: prevGlobals.window,
+      document: prevGlobals.document,
+      sessionStorage: prevGlobals.sessionStorage,
+      fetch: prevGlobals.fetch,
+      Event: prevGlobals.Event,
+      FormData: prevGlobals.FormData,
+    });
+    URL.createObjectURL = prevGlobals.createObjectURL;
+    URL.revokeObjectURL = prevGlobals.revokeObjectURL;
+  });
+
+  root.render(React.createElement(MenuAdmin, { refresh: 0, reload: () => undefined }));
+  await flush();
+
+  // Mở form sửa món đang có ảnh cũ
+  const editButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Sửa');
+  assert.ok(editButton);
+  editButton.click();
+  await flush();
+
+  const urlInput = container.querySelector('input[name="image_url"]') as HTMLInputElement | null;
+  assert.ok(urlInput);
+  assert.equal(urlInput.value, oldUrl);
+  assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
+
+  // Chọn ảnh mới -> upload thất bại (502)
+  const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
+  assert.ok(fileInput);
+  const badFile = new win.File([new Uint8Array([1, 2, 3])], 'new.png', { type: 'image/png' });
+  Object.defineProperty(fileInput, 'files', { value: [badFile], configurable: true });
+  fileInput.dispatchEvent(new win.Event('change', { bubbles: true }));
+  await flush();
+
+  // UI hiển thị đúng thông báo lỗi và giữ nguyên ảnh cũ
+  const alertText = container.querySelector('[role="alert"]')?.textContent ?? '';
+  assert.match(alertText, /Không thể lưu ảnh lên máy chủ lưu trữ/);
+  assert.equal(urlInput.value, oldUrl);
+  assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
+
+  // Người dùng vẫn lưu được món bằng URL ảnh cũ
+  const saveButton = Array.from(container.querySelectorAll('button')).find((b) => b.textContent === 'Lưu món');
+  assert.ok(saveButton);
+  assert.equal(saveButton.disabled, false);
+  const form = saveButton.closest('form');
+  assert.ok(form);
+  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+
+  assert.ok(patchPayload);
+  assert.equal((patchPayload as Record<string, unknown>).image_url, oldUrl);
 });
