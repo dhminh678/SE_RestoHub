@@ -98,10 +98,62 @@ th { color: var(--muted); font-size: .82rem; white-space: nowrap; }
   .account > span { display: none; }
   td, th { padding: .5rem .45rem; }
 }
+@page invoice {
+  margin: 4mm;
+}
+
 @media print {
-  body { background: white; }
-  .topbar, nav, .page-heading, .workspace main > :not(:last-child),
-  .workspace main > div > :not(.printable), .no-print { display: none !important; }
-  .workspace, .workspace main { display: block; padding: 0; min-height: 0; }
-  .printable { border: 0; padding: 0; }
+  :root:has(.invoice-receipt) {
+    background: white;
+    color: black;
+  }
+
+  #root:has(.invoice-receipt) > :not(.workspace),
+  .workspace:has(.invoice-receipt) > nav,
+  .workspace main:has(.invoice-receipt) > :not(:has(.invoice-receipt)),
+  .cashier-screen:has(.invoice-receipt) > :not(.invoice-receipt),
+  .invoice-print-actions {
+    display: none;
+  }
+
+  .workspace:has(.invoice-receipt),
+  .workspace main:has(.invoice-receipt) {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .invoice-receipt {
+    page: invoice;
+    width: 100%;
+    max-width: 72mm;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    background: white;
+    font-size: 9pt;
+    line-height: 1.35;
+    --line: #888;
+  }
+
+  .invoice-receipt-header,
+  .invoice-receipt tr,
+  .invoice-receipt .totals,
+  .invoice-cash {
+    break-inside: avoid;
+  }
+
+  .invoice-receipt h2 { font-size: 11pt; overflow-wrap: anywhere; }
+  .invoice-receipt p, .invoice-receipt h2 { margin-bottom: 1mm; }
+  .invoice-receipt .table-scroll { overflow: visible; }
+  .invoice-receipt th, .invoice-receipt td {
+    padding: 1mm .6mm;
+    color: inherit;
+    white-space: normal;
+    vertical-align: top;
+  }
+  .invoice-receipt td:first-child, .invoice-receipt .totals dd { overflow-wrap: anywhere; }
+  .invoice-receipt th:not(:first-child),
+  .invoice-receipt td:not(:first-child),
+  .invoice-receipt .totals dd { text-align: right; }
 }

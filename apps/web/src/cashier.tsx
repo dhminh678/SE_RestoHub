@@ -3,11 +3,13 @@ import { currency,dateTime,request,useData } from './api';
 import type { Invoice,InvoiceAmounts,Quote,Table } from './types';
 import { Feedback,Field,formValues,Grid,Panel,useAction,type ScreenProps } from './ui';
 
+const paymentLabels: Record<string,string> = { CASH:'Tiền mặt',QR:'Chuyển khoản QR',CARD:'Thẻ' };
+
 export function Cashier({ refresh,reload }: ScreenProps) {
   const tables = useData<Table[]>('/tables',refresh);
   const [visit,setVisit] = useState('');
   const [invoice,setInvoice] = useState<Invoice | null>(null);
-  return <>
+  return <div className="cashier-screen">
     <Feedback error={tables?.error}/>
     <Panel title="Thanh toán theo bàn">
       <Field label="Bàn đang phục vụ"><select value={visit} onChange={(e) => {setVisit(e.target.value);setInvoice(null);}}>
@@ -17,15 +19,28 @@ export function Cashier({ refresh,reload }: ScreenProps) {
       </select></Field>
     </Panel>
     {visit && <Checkout key={visit} visit={visit} reload={reload} onPaid={(result) => {setInvoice(result);setVisit('');}}/>}
-    {invoice && <section className="panel printable">
-      <h2>Hóa đơn {invoice.code}</h2><p>Bàn {invoice.table_number} · {dateTime(invoice.paid_at)}</p>
-      <p>{({ CASH:'Tiền mặt',QR:'Chuyển khoản QR',CARD:'Thẻ' } as Record<string,string>)[invoice.payment_method]}</p>
-      <Bill data={invoice}/>
-      {invoice.cash_received !== null && <p>Tiền thối lại · {currency(BigInt(invoice.cash_received)-BigInt(invoice.total_amount))}</p>}
-      <button className="no-print" onClick={() => window.print()}>In hóa đơn</button>
-    </section>}
+    {invoice && <InvoiceReceipt invoice={invoice}/>}
     <InvoiceHistory refresh={refresh} reload={reload} open={(result) => {setInvoice(result);setVisit('');}}/>
-  </>;
+  </div>;
+}
+
+function InvoiceReceipt({ invoice }: { invoice: Invoice }) {
+  return <section className="panel invoice-receipt" aria-labelledby="invoice-receipt-title">
+    <header className="invoice-receipt-header">
+      <h2 id="invoice-receipt-title">Hóa đơn {invoice.code}</h2>
+      <p>Bàn {invoice.table_number} · Đã thanh toán</p>
+      <p>Thời gian: <time dateTime={invoice.paid_at}>{dateTime(invoice.paid_at)}</time></p>
+      <p>Phương thức: {paymentLabels[invoice.payment_method]}</p>
+    </header>
+    <Bill data={invoice}/>
+    {invoice.cash_received !== null && <div className="invoice-cash">
+      <p>Tiền khách đưa · {currency(invoice.cash_received)}</p>
+      <p>Tiền thối lại · {currency(BigInt(invoice.cash_received)-BigInt(invoice.total_amount))}</p>
+    </div>}
+    <div className="invoice-print-actions">
+      <button type="button" onClick={() => window.print()}>In hóa đơn</button>
+    </div>
+  </section>;
 }
 
 function Bill({ data }: { data:InvoiceAmounts }) {

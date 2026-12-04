@@ -23,6 +23,14 @@
 - Báo cáo nhận `from` và `to` theo định dạng `YYYY-MM-DD`, tính từ ngày đầu đến trước ngày cuối theo giờ Việt Nam. `group` nhận `day`, `week` hoặc `month`.
 - Migration có thêm các trường nhận diện lần gửi lại trong `orders` và `invoices`, cùng khóa xem trước hóa đơn. Các trường này bổ sung cho lược đồ trong tài liệu thiết kế.
 
+## In hóa đơn qua trình duyệt (RH-10, phạm vi bàn giao RH-13)
+
+Bản demo dùng hộp thoại in của trình duyệt. Thu ngân có thể mở ngay hóa đơn sau khi thanh toán hoặc vào **Hóa đơn đã thanh toán → Tra cứu → Xem hóa đơn**, rồi bấm **In hóa đơn**. Chọn khổ giấy trong hộp thoại. Bố cục hóa đơn rộng tối đa 72 mm, phù hợp với khổ 80 mm có lề 4 mm mỗi bên. Có thể chọn **Lưu dưới dạng PDF** để nghiệm thu.
+
+Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Lệnh in chỉ chạy trên trình duyệt. Hủy in hoặc máy in gặp lỗi không làm thay đổi trạng thái thanh toán. Nếu mất mạng khi đã mở hóa đơn, vẫn có thể in từ nội dung đang hiển thị. Nếu cần tra cứu lại, kết nối lại rồi mở đúng mã hóa đơn.
+
+Đã kiểm tra với Thu ngân trên Chromium ở 1440×900 và xuất PDF khổ 80 mm. Bản in chỉ có hóa đơn, với tổng thanh toán 117.000 ₫ sau giảm 13.000 ₫. Thử mô phỏng đóng hộp thoại và mất mạng, sau đó tải lại trang, tra cứu và in lại. Mã, nội dung và số lượng hóa đơn trong CSDL giữ nguyên. Phạm vi kiểm thử dùng trình duyệt và PDF, không dùng máy in vật lý.
+
 ## Phần còn mở
 
 - Thiết kế đích bổ sung Outbox Worker, scheduler đặt bàn, audit và API mới. Backend hiện phát sự kiện sau khi thao tác ghi thành công. Cơ sở dữ liệu hiện có một hóa đơn theo `table_visits.id`, với nhiều phiếu gọi món cho một lượt.
@@ -30,5 +38,5 @@
 - Tải ảnh và nén ảnh trong ứng dụng. Bản hiện tại dùng URL ảnh.
 - Màn hình quản lý mã giảm giá. Bản hiện tại cung cấp API tạo mã.
 - Âm báo KDS, bộ đếm thời gian chờ, báo cáo giờ cao điểm và xuất báo cáo Excel/PDF.
-- Tích hợp thiết bị POS chuyên dụng, kiểm thử đa thiết bị và đo các mục tiêu NFR trên môi trường triển khai. Bản hiện tại in hóa đơn qua hộp thoại trình duyệt.
+- Kiểm thử đa thiết bị và đo các mục tiêu NFR trên môi trường triển khai.
 - Triển khai nhiều tiến trình API cần cơ chế Socket.IO và bộ đếm đăng nhập dùng chung. Bản hiện tại dùng một tiến trình.
