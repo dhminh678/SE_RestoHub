@@ -29,7 +29,11 @@ Bản demo dùng hộp thoại in của trình duyệt. Thu ngân có thể mở
 
 Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Lệnh in chỉ chạy trên trình duyệt. Hủy in hoặc máy in gặp lỗi không làm thay đổi trạng thái thanh toán. Nếu mất mạng khi đã mở hóa đơn, vẫn có thể in từ nội dung đang hiển thị. Nếu cần tra cứu lại, kết nối lại rồi mở đúng mã hóa đơn.
 
-Đã kiểm tra với Thu ngân trên Chromium ở 1440×900 và xuất PDF khổ 80 mm. Bản in chỉ có hóa đơn, với tổng thanh toán 117.000 ₫ sau giảm 13.000 ₫. Thử mô phỏng đóng hộp thoại và mất mạng, sau đó tải lại trang, tra cứu và in lại. Mã, nội dung và số lượng hóa đơn trong CSDL giữ nguyên. Phạm vi kiểm thử dùng trình duyệt và PDF, không dùng máy in vật lý.
+Đã kiểm tra với Thu ngân trên Chromium ở 1440×900 và xuất PDF khổ 80 mm. Bản in chỉ có hóa đơn, với tổng thanh toán 117.000 ₫ sau giảm 13.000 ₫. Kiểm thử tự động thay `window.print` bằng hàm trả về ngay để mô phỏng kết thúc thao tác in, sau đó bật chế độ offline, tải lại trang khi online, tra cứu và in lại. Mã, nội dung và số lượng hóa đơn trong CSDL giữ nguyên. Hộp thoại in tương tác chưa được kiểm tra thủ công trong lần chạy tự động này.
+
+Theo phạm vi đã chốt cho Issue #11, nghiệm thu bằng bản xem trước trình duyệt hoặc PDF. Tình huống hết giấy trên máy in vật lý được ghi là chưa kiểm thử và nằm ngoài phạm vi bản demo này. `window.print()` mở hộp thoại in và trả về `undefined`; ứng dụng không nhận được xác nhận đã in ra giấy. Khi thiết bị in gặp lỗi, Thu ngân xử lý trên thiết bị/hệ điều hành, rồi mở lại hóa đơn cũ để in lại. Không suy ra kết quả in vật lý từ sự kiện `afterprint`.
+
+Trước khi đóng Issue #11, chạy `npm run check`, `npm run build` và `npm test` trên commit của PR. Workflow `.github/workflows/ci.yml` chạy cả ba lệnh khi mở hoặc cập nhật PR và khi push lên `main`. Ghi link lần chạy thành công trong PR. Kết quả deploy Vercel chỉ xác nhận phần build/deploy tương ứng.
 
 ## Phần còn mở
 

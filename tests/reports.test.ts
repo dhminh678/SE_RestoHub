@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import React from 'react';
+import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { setupTestApp } from './support.js';
 
@@ -162,6 +162,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   });
   const win = dom.window;
   const prevGlobals = {
+    actEnvironment: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
     React: (globalThis as Record<string, unknown>).React,
     window: globalThis.window,
     document: globalThis.document,
@@ -172,6 +173,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   };
 
   Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
     React,
     window: win,
     document: win.document,
@@ -230,13 +232,11 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
 
   const container = win.document.getElementById('root')!;
   const root = createRoot(container);
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
-
   t.after(async () => {
-    root.unmount();
-    await flush();
+    await act(async () => root.unmount());
     dom.window.close();
     Object.assign(globalThis, {
+      IS_REACT_ACT_ENVIRONMENT: prevGlobals.actEnvironment,
       React: prevGlobals.React,
       window: prevGlobals.window,
       document: prevGlobals.document,
@@ -247,8 +247,9 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     });
   });
 
-  root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
-  await flush();
+  await act(async () => {
+    root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
+  });
 
   const assertChartAndTableMatch = (expected: Record<number, number>) => {
     const cols = Array.from(container.querySelectorAll('.peak-chart .peak-col'));
@@ -279,8 +280,9 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   toInput.value = '2026-05-02';
   const form = fromInput.closest('form');
   assert.ok(form);
-  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
-  await flush();
+  await act(async () => {
+    form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  });
 
   assertChartAndTableMatch({ 9: 4, 19: 7 });
 });
