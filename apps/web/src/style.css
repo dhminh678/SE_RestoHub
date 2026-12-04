@@ -67,6 +67,7 @@ label > span { font-size: 12px; font-weight: 600; }
 .section-title h3 { margin: 0; }
 .fields { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin: 16px 0; }
 .fields > label:not(.check) { flex: 1 1 160px; }
+.menu-preview { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .split { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,300px),1fr)); align-items: end; gap: 18px; }
 .split form { margin: 0; }
 .muted { color: var(--muted); }

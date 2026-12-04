@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { currency,request,useData } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { currency, request, uploadMenuImage, useData } from './api';
 import { Icon, type IconName } from './icons';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
@@ -45,11 +45,54 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
   const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
   const [editorOpen,setEditorOpen]=useState(false);
+  const [imageUrl,setImageUrl]=useState('');
+  const [localPreview,setLocalPreview]=useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
+  const [uploadError,setUploadError]=useState<string | null>(null);
+  const uploadSeq=useRef(0);
   const action=useAction(reload);
+
+  useEffect(() => () => { if (localPreview) URL.revokeObjectURL(localPreview); }, [localPreview]);
+
+  const selectForEdit = (item: MenuDetails | null, open = false) => {
+    uploadSeq.current += 1;
+    setEdit(item);
+    setEditorOpen(open);
+    setImageUrl(item?.image_url ?? '');
+    setLocalPreview(null);
+    setUploading(false);
+    setUploadError(null);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    const seq = ++uploadSeq.current;
+    const preview = URL.createObjectURL(file);
+    setLocalPreview(preview);
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const uploaded = await uploadMenuImage(file);
+      if (uploadSeq.current !== seq) return;
+      setImageUrl(uploaded.image_url);
+      setLocalPreview(null);
+    } catch (err) {
+      if (uploadSeq.current !== seq) return;
+      setLocalPreview(null);
+      setUploadError(err instanceof Error ? err.message : 'Không thể tải ảnh lên');
+    } finally {
+      if (uploadSeq.current === seq) setUploading(false);
+      input.value = '';
+    }
+  };
+
+  const previewSrc = localPreview || imageUrl.trim() || null;
   const visible=(menu?.value ?? []).filter((item)=>!category || item.category_id===category);
   return <>
     <Panel title="Danh sách món ăn" description="Tìm kiếm, cập nhật và quản lý trạng thái phục vụ."
-      actions={<button type="button" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(true);}}>Thêm món mới</button>}>
+      actions={<button type="button" disabled={action.busy || uploading} onClick={()=>selectForEdit(null,true)}>Thêm món mới</button>}>
       <Feedback busy={action.busy} error={action.error} message={action.message}/>
       <div className="split menu-toolbar">
         <Field label="Tìm món theo mã hoặc tên"><input type="search" maxLength={120} value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập mã hoặc tên món…"/></Field>
@@ -70,8 +113,8 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
           <span className={`tag ${item.is_available ? 'available' : ''}`}>{item.is_available ? 'Đang phục vụ' : 'Ngừng phục vụ'}</span></div>
         <div className="menu-card-content"><small>{item.category} · {item.code}</small><h3>{item.name}</h3>
           <strong className="menu-price">{currency(item.sale_price)}</strong>
-          <div className="actions"><button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
-            onClick={()=>{setEdit(item);setEditorOpen(true);}}>Sửa</button>
+          <div className="actions"><button type="button" className="secondary" disabled={action.busy || uploading} aria-label={`Sửa ${item.name}`}
+            onClick={()=>selectForEdit(item,true)}>Sửa</button>
             <button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(()=>
               request(`/menu-items/${item.id}`,{is_available:!item.is_available},'PATCH'))}>
               {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button></div>
@@ -79,12 +122,12 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
       </article>)}</div>
     </Panel>
     {editorOpen && <Panel title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'}>
-      <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy} onSubmit={(e)=>{
+      <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy || uploading} onSubmit={(e)=>{
         e.preventDefault();const form=e.currentTarget;const body=formValues(form);
         void action.run(async()=>{
           await request(edit ? `/menu-items/${edit.id}` : '/menu-items',
-            {...body,is_available:body.is_available==='on',image_url:body.image_url || null},edit ? 'PATCH' : 'POST');
-          setEdit(null);setEditorOpen(false);
+            {...body,is_available:body.is_available==='on',image_url:imageUrl.trim() || null},edit ? 'PATCH' : 'POST');
+          selectForEdit(null,false);
         });
       }}>
         <Field label="Mã món"><input name="code" defaultValue={edit?.code} required maxLength={24}/></Field>
@@ -93,12 +136,17 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
           {categories?.value?.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</select></Field>
         <Field label="Giá bán (VNĐ)"><input name="sale_price" type="number" min="1" step="1" defaultValue={edit?.sale_price} required/></Field>
         <Field label="Mô tả"><input name="description" defaultValue={edit?.description ?? ''} maxLength={1000}/></Field>
-        <Field label="URL ảnh"><input type="url" name="image_url" defaultValue={edit?.image_url ?? ''} maxLength={2048}/></Field>
+        <Field label="Chọn ảnh món">
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
+        </Field>
+        <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading} maxLength={2048}/></Field>
+        {previewSrc && <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>}
+        {uploading && <span className="muted">Đang tải ảnh lên...</span>}
         <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
-        <button disabled={action.busy}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu món' : 'Thêm món'}</button>
-        <button type="button" className="secondary" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(false);}}>Đóng</button>
+        <button disabled={action.busy || uploading}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu món' : 'Thêm món'}</button>
+        <button type="button" className="secondary" disabled={action.busy || uploading} onClick={()=>selectForEdit(null,false)}>Đóng</button>
       </form>
-      <Feedback error={action.error}/>
+      <Feedback error={uploadError ?? action.error}/>
     </Panel>}
   </>;
 }

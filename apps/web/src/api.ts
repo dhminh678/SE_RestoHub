@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Role, Session, User } from './types';
+import type { MenuImageUpload, Role, Session, User } from './types';
 
 export type { Role, Session, User };
 export const apiOrigin = (import.meta.env?.VITE_API_URL as string | undefined)?.replace(/\/$/,'') ?? '';
@@ -27,6 +27,23 @@ export async function request<T>(path: string, body?: object, method = body ? 'P
     throw new ApiError([data?.error ?? 'Không thể gửi yêu cầu', detail].filter(Boolean).join(' · '), response.status);
   }
   return await response.json() as T;
+}
+
+export async function uploadMenuImage(file: File): Promise<MenuImageUpload> {
+  const token = getSession()?.token;
+  const form = new FormData();
+  form.append('image', file);
+  const response = await fetch(`${apiOrigin}/api/menu-images`, {
+    method: 'POST',
+    body: form,
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    if (response.status === 401) window.dispatchEvent(new Event('restohub.expired'));
+    throw new Error(data?.error ?? 'Không thể tải ảnh lên');
+  }
+  return data as MenuImageUpload;
 }
 
 export function useData<T>(path: string | null, refresh: number) {

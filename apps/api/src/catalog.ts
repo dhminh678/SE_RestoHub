@@ -24,13 +24,24 @@ export function catalogRoutes(db: Database, publish: Publish) {
     `, [term]);
     res.json(rows);
   });
-  const item = z.object({
-    code: text(24), name: text(120), category_id: id, sale_price: money.refine((v) => BigInt(v) > 0n),
-    is_available: z.boolean().default(true), description: z.string().max(1000).nullable().default(null),
-    image_url: z.httpUrl().max(2048).nullable().default(null),
+  const itemBase = {
+    code: text(24),
+    name: text(120),
+    category_id: id,
+    sale_price: money.refine((v) => BigInt(v) > 0n),
+    is_available: z.boolean(),
+    description: z.string().max(1000).nullable(),
+    image_url: z.url({ protocol: /^https?$/ }).max(2048).nullable(),
+  };
+  const createItem = z.object({
+    ...itemBase,
+    is_available: itemBase.is_available.default(true),
+    description: itemBase.description.default(null),
+    image_url: itemBase.image_url.default(null),
   });
+  const updateItem = z.object(itemBase).partial();
   router.post('/menu-items', permit('MANAGER'), async (req, res) => {
-    const b = item.parse(req.body);
+    const b = createItem.parse(req.body);
     const { rows } = await db.query(`
       INSERT INTO menu_items(code,name,category_id,sale_price,is_available,description,image_url)
       VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *
@@ -39,7 +50,7 @@ export function catalogRoutes(db: Database, publish: Publish) {
     res.status(201).json(rows[0]);
   });
   router.patch('/menu-items/:id', permit('MANAGER'), async (req, res) => {
-    const b = item.partial().parse(req.body);
+    const b = updateItem.parse(req.body);
     const { rows } = await db.query(`
       UPDATE menu_items SET code=COALESCE($2,code),name=COALESCE($3,name),category_id=COALESCE($4,category_id),
         sale_price=COALESCE($5,sale_price),is_available=COALESCE($6,is_available),
