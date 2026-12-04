@@ -68,18 +68,18 @@ export async function buildRevenueWorkbook(input: ExportReportInput): Promise<Bu
 
   const metricHeader = summary.addRow(['Chỉ số tổng hợp', 'Giá trị']);
   metricHeader.font = { bold: true };
-  summary.addRow(['Tổng doanh thu (VNĐ)', Number(input.revenue.revenue)]);
+  summary.addRow(['Tổng doanh thu (VNĐ)', input.revenue.revenue]);
   summary.addRow(['Số hóa đơn đã thanh toán', input.revenue.invoices]);
-  summary.addRow(['Khách đã phục vụ', Number(input.revenue.guests)]);
+  summary.addRow(['Khách đã phục vụ', input.revenue.guests]);
   summary.addRow([]);
 
   const seriesHeader = summary.addRow(['Kỳ', 'Số hóa đơn', 'Doanh thu (VNĐ)']);
   seriesHeader.font = { bold: true };
   if (input.revenue.series.length === 0) {
-    summary.addRow(['Không có hóa đơn đã thanh toán trong kỳ đã chọn.', 0, 0]);
+    summary.addRow(['Không có hóa đơn đã thanh toán trong kỳ đã chọn.', 0, '0']);
   } else {
     for (const row of input.revenue.series) {
-      summary.addRow([row.period, row.invoices, Number(row.revenue)]);
+      summary.addRow([row.period, row.invoices, row.revenue]);
     }
   }
   summary.addRow([]);
@@ -87,10 +87,10 @@ export async function buildRevenueWorkbook(input: ExportReportInput): Promise<Bu
   const topHeader = summary.addRow(['Món bán chạy', 'Số suất']);
   topHeader.font = { bold: true };
   if (input.revenue.top_items.length === 0) {
-    summary.addRow(['Không có dữ liệu món bán chạy trong kỳ đã chọn.', 0]);
+    summary.addRow(['Không có dữ liệu món bán chạy trong kỳ đã chọn.', '0']);
   } else {
     for (const item of input.revenue.top_items) {
-      summary.addRow([item.item_name, Number(item.quantity)]);
+      summary.addRow([item.item_name, item.quantity]);
     }
   }
 
@@ -222,7 +222,7 @@ export function buildRevenuePdf(input: ExportReportInput): Promise<Buffer> {
     doc.moveDown(0.3);
     const seriesRows = input.revenue.series.length
       ? input.revenue.series.map((r) => [r.period, String(r.invoices), formatVnd(r.revenue)])
-      : [['Không có hóa đơn đã thanh toán trong kỳ đã chọn.', '0', formatVnd(0)]];
+      : [['Không có hóa đơn trong kỳ', '0', formatVnd(0)]];
     drawTable(
       doc,
       ['Kỳ', 'Số hóa đơn', 'Doanh thu'],

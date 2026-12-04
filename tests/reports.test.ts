@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import ExcelJS from 'exceljs';
 import { JSDOM } from 'jsdom';
+import { PDFParse } from 'pdf-parse';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { buildRevenueWorkbook } from '../apps/api/src/report-export.js';
 import { setupTestApp } from './support.js';
 
 test('Reports · phân quyền, validate kỳ báo cáo và múi giờ Asia/Ho_Chi_Minh', async (t) => {
@@ -201,6 +203,12 @@ test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, ti�
   const emptyPdfBytes = new Uint8Array(await emptyPdfRes.arrayBuffer());
   assert.equal(Buffer.from(emptyPdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
 
+  const emptyPdfParser = new PDFParse({ data: emptyPdfBytes });
+  const emptyPdfText = (await emptyPdfParser.getText()).text;
+  await emptyPdfParser.destroy();
+  assert.match(emptyPdfText, /RestoHub · Báo cáo doanh thu/);
+  assert.match(emptyPdfText, /Không có hóa đơn trong kỳ/);
+
   // Nạp dữ liệu thật và đối chiếu với dashboard
   const table = await api('/tables', 201, managerToken, { table_number: 'B01', capacity: 4 });
   const cat = await api('/menu-categories', 201, managerToken, { name: 'Đặc sản' });
@@ -254,7 +262,7 @@ test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, ti�
   const sheet = wb.getWorksheet('Doanh thu');
   assert.ok(sheet);
   const cells = sheet.getSheetValues().flat();
-  assert.ok(cells.includes(150000));
+  assert.ok(cells.includes('150000'));
   assert.ok(cells.includes('Phở bò đặc biệt'));
   assert.ok(cells.includes('Tổng doanh thu (VNĐ)'));
 
@@ -264,6 +272,42 @@ test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, ti�
   const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
   assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
   assert.ok(pdfBytes.byteLength > 1000);
+
+  const pdfParser = new PDFParse({ data: pdfBytes });
+  const pdfText = (await pdfParser.getText()).text;
+  await pdfParser.destroy();
+  assert.match(pdfText, /RestoHub · Báo cáo doanh thu/);
+  assert.match(pdfText, /150\.000/);
+  assert.match(pdfText, /Hóa đơn đã thanh toán/);
+  assert.match(pdfText, /Phở bò đặc biệt/);
+  assert.match(pdfText, /12:00–12:59\s+1 lượt/);
+
+  // Bảo toàn chính xác chuỗi số tiền vượt giới hạn Number.MAX_SAFE_INTEGER khi xuất Excel
+  const bigRevenue = '9007199254740993';
+  const bigBuf = await buildRevenueWorkbook({
+    from: '2026-05-10',
+    to: '2026-05-11',
+    group: 'day',
+    revenue: {
+      revenue: bigRevenue,
+      invoices: 1,
+      guests: '2',
+      occupied_tables: 0,
+      series: [{ period: '2026-05-10', revenue: bigRevenue, invoices: 1 }],
+      top_items: [],
+    },
+    peakHours: {
+      from: '2026-05-10',
+      to: '2026-05-11',
+      timezone: 'Asia/Ho_Chi_Minh',
+      unit: 'lượt phục vụ',
+      hours: Array.from({ length: 24 }, (_, hour) => ({ hour, visits: 0 })),
+    },
+  });
+  const bigWb = new ExcelJS.Workbook();
+  await bigWb.xlsx.load(new Uint8Array(bigBuf).buffer);
+  const bigCells = bigWb.getWorksheet('Doanh thu')?.getSheetValues().flat() ?? [];
+  assert.ok(bigCells.includes(bigRevenue));
 });
 
 test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 giờ, khớp dữ liệu và cập nhật khi đổi ngày', async (t) => {
