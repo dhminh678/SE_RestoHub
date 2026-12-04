@@ -27,11 +27,13 @@
 
 Bản demo dùng hộp thoại in của trình duyệt. Thu ngân có thể mở ngay hóa đơn sau khi thanh toán hoặc vào **Hóa đơn đã thanh toán → Tra cứu → Xem hóa đơn**, rồi bấm **In hóa đơn**. Chọn khổ giấy trong hộp thoại. Bố cục hóa đơn rộng tối đa 72 mm, phù hợp với khổ 80 mm có lề 4 mm mỗi bên. Có thể chọn **Lưu dưới dạng PDF** để nghiệm thu.
 
-Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Nút **In hóa đơn** gọi `window.print()`. Luồng này không gửi yêu cầu xác nhận thanh toán. Nếu cần tra cứu lại hóa đơn khi mất mạng, kết nối lại rồi mở đúng mã hóa đơn.
+Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Mã giảm giá được hiển thị khi hóa đơn có `voucher_code`. Thành phần hóa đơn dùng chung nằm trong `apps/web/src/receipt.tsx`. Nút **In hóa đơn** gọi `window.print()`. Luồng này không gửi yêu cầu xác nhận thanh toán. Nếu cần tra cứu lại hóa đơn khi mất mạng, kết nối lại rồi mở đúng mã hóa đơn.
 
 Bộ kiểm thử được bàn giao trong `tests/checkout.test.ts` kiểm tra API thanh toán và tra cứu hóa đơn. Sau thanh toán, test gọi `GET /api/invoices/:id` hai lần và đối chiếu toàn bộ dữ liệu trả về với hóa đơn đã lưu. Truy vấn CSDL xác nhận lượt phục vụ vẫn có đúng một hóa đơn ở trạng thái `PAID`. Test cũng kiểm tra gửi lại yêu cầu thanh toán với cùng `request_id` trả về cùng hóa đơn và các yêu cầu xung đột bị từ chối.
 
-Kết quả trên xác nhận hành vi API và tính bất biến của hóa đơn. Bộ test được bàn giao chưa kiểm tra nút in, hộp thoại trình duyệt, bản in/PDF hoặc thao tác offline. Các tình huống này cần được thực hiện và ghi bằng chứng riêng trước khi đánh dấu tiêu chí nghiệm thu tương ứng.
+Test trong `tests/cashier-ui.test.ts` mở hóa đơn qua giao diện Thu ngân và kiểm tra mã voucher đã lưu, trường hợp voucher rỗng và phản hồi cũ thiếu `voucher_code`. Test dùng JSDOM, thay `window.print` bằng hàm đếm số lần gọi và chặn fetch để mô phỏng mất mạng. Khi bấm **In hóa đơn**, test xác nhận hàm in được gọi, không có request mới và nội dung hóa đơn giữ nguyên. Sau khi khôi phục fetch, test đối chiếu dữ liệu API và xác nhận đúng một hóa đơn `PAID` cho lượt phục vụ. Kiểm thử API cũng đối chiếu mã voucher sau khi voucher bị ngừng kích hoạt.
+
+Các kết quả trên xác nhận hành vi API, DOM và lời gọi hàm in. Hộp thoại trình duyệt, bản in/PDF và chuyển offline trên trình duyệt thật còn chờ nghiệm thu, cần ghi bằng chứng riêng theo checklist dưới đây.
 
 Các bước kiểm tra trình duyệt còn chờ thực hiện:
 

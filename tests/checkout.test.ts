@@ -284,10 +284,12 @@ test('Checkout · quản lý danh sách voucher, phân quyền và áp dụng t�
   });
   assert.equal(paid.discount_amount, '15000');
   assert.equal(paid.total_amount, '85000');
+  assert.equal(paid.voucher_code, 'VIP15');
 
   // Ngừng kích hoạt voucher sau thanh toán không làm thay đổi hóa đơn đã chốt
   await db.query('UPDATE vouchers SET is_active = false WHERE id = $1', [percent.id]);
   const stored = await api(`/invoices/${paid.id}`, 200, cashierToken);
   assert.equal(stored.discount_amount, '15000');
   assert.equal(stored.total_amount, '85000');
+  assert.equal(stored.voucher_code, 'VIP15');
 });

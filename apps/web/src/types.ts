@@ -69,6 +69,7 @@ export type Invoice = InvoiceAmounts & {
   paid_at: string;
   payment_method: string;
   cash_received: string | null;
+  voucher_code?: string | null;
 };
 
 export type Ingredient = {
