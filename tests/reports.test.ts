@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
 import { setupTestApp } from './support.js';
 
 test('Reports · phân quyền, validate kỳ báo cáo và múi giờ Asia/Ho_Chi_Minh', async (t) => {
@@ -151,4 +154,133 @@ test('Reports · thống kê khung giờ cao điểm theo giờ Việt Nam, kỳ
   assert.equal(bothDays.hours[0].visits, 1);
   assert.equal(bothDays.hours[12].visits, 2);
   assert.equal(bothDays.hours[23].visits, 1);
+});
+
+test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 giờ, khớp dữ liệu và cập nhật khi đổi ngày', async (t) => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost:5173',
+  });
+  const win = dom.window;
+  const prevGlobals = {
+    React: (globalThis as Record<string, unknown>).React,
+    window: globalThis.window,
+    document: globalThis.document,
+    sessionStorage: globalThis.sessionStorage,
+    fetch: globalThis.fetch,
+    Event: globalThis.Event,
+    FormData: globalThis.FormData,
+  };
+
+  Object.assign(globalThis, {
+    React,
+    window: win,
+    document: win.document,
+    sessionStorage: win.sessionStorage,
+    Event: win.Event,
+    FormData: win.FormData,
+  });
+
+  win.sessionStorage.setItem(
+    'restohub.session',
+    JSON.stringify({ token: 'test-token', user: { id: '1', full_name: 'Quản lý', role_code: 'MANAGER' } }),
+  );
+
+  const makeHours = (overrides: Record<number, number>) =>
+    Array.from({ length: 24 }, (_, hour) => ({ hour, visits: overrides[hour] ?? 0 }));
+
+  let useUpdatedRange = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/reports/revenue?')) {
+      return new Response(
+        JSON.stringify({
+          revenue: '150000',
+          invoices: 1,
+          guests: '2',
+          occupied_tables: 0,
+          series: [],
+          top_items: [],
+        }),
+        { status: 200 },
+      );
+    }
+    if (url.includes('/api/reports/peak-hours?')) {
+      if (url.includes('from=2026-05-01')) useUpdatedRange = true;
+      const hours = useUpdatedRange
+        ? makeHours({ 9: 4, 19: 7 })
+        : makeHours({ 12: 3, 20: 5 });
+      return new Response(
+        JSON.stringify({
+          from: useUpdatedRange ? '2026-05-01' : '2026-05-02',
+          to: useUpdatedRange ? '2026-05-02' : '2026-05-03',
+          timezone: 'Asia/Ho_Chi_Minh',
+          unit: 'lượt phục vụ',
+          hours,
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
+  }) as typeof fetch;
+
+  const adminModulePath = '../apps/web/src/admin.tsx';
+  const { Reports } = (await import(adminModulePath)) as {
+    Reports: React.ComponentType<{ refresh: number; reload: () => void }>;
+  };
+
+  const container = win.document.getElementById('root')!;
+  const root = createRoot(container);
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
+
+  t.after(async () => {
+    root.unmount();
+    await flush();
+    dom.window.close();
+    Object.assign(globalThis, {
+      React: prevGlobals.React,
+      window: prevGlobals.window,
+      document: prevGlobals.document,
+      sessionStorage: prevGlobals.sessionStorage,
+      fetch: prevGlobals.fetch,
+      Event: prevGlobals.Event,
+      FormData: prevGlobals.FormData,
+    });
+  });
+
+  root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
+  await flush();
+
+  const assertChartAndTableMatch = (expected: Record<number, number>) => {
+    const cols = Array.from(container.querySelectorAll('.peak-chart .peak-col'));
+    assert.equal(cols.length, 24);
+    const tables = Array.from(container.querySelectorAll('table'));
+    const peakTable = tables[tables.length - 1];
+    assert.ok(peakTable);
+    const rows = Array.from(peakTable.querySelectorAll('tbody tr'));
+    assert.equal(rows.length, 24);
+
+    for (let hour = 0; hour < 24; hour++) {
+      const colCount = cols[hour].querySelector('.peak-count')?.textContent?.trim();
+      const rowCells = Array.from(rows[hour].querySelectorAll('td'));
+      const tableCount = rowCells[1]?.textContent?.trim();
+      const expectedCount = String(expected[hour] ?? 0);
+      assert.equal(colCount, expectedCount);
+      assert.equal(tableCount, expectedCount);
+    }
+  };
+
+  // Kỳ ban đầu: biểu đồ 24 cột và bảng 24 dòng khớp nhau
+  assertChartAndTableMatch({ 12: 3, 20: 5 });
+
+  // Đổi khoảng ngày và bấm Xem báo cáo -> cả biểu đồ lẫn bảng cùng cập nhật
+  const fromInput = container.querySelector('input[name="from"]') as HTMLInputElement;
+  const toInput = container.querySelector('input[name="to"]') as HTMLInputElement;
+  fromInput.value = '2026-05-01';
+  toInput.value = '2026-05-02';
+  const form = fromInput.closest('form');
+  assert.ok(form);
+  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+
+  assertChartAndTableMatch({ 9: 4, 19: 7 });
 });
