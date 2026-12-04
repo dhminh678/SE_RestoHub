@@ -79,6 +79,12 @@ th { color: var(--muted); font-size: .82rem; white-space: nowrap; }
 .metrics strong { font-size: 1.3rem; }
 .bar-value { display: grid; gap: .35rem; min-width: 8rem; }
 .bar { min-height: .4rem; border-radius: 5px; background: #458865; }
+.peak-chart { display: grid; grid-template-columns: repeat(24, minmax(1.3rem, 1fr)); gap: .35rem; align-items: end; overflow-x: auto; padding: .75rem .25rem; margin-bottom: 1rem; border-bottom: 1px solid var(--line); }
+.peak-col { display: flex; flex-direction: column; align-items: center; gap: .25rem; min-width: 1.3rem; }
+.peak-count { font-size: .72rem; color: var(--muted, #55615b); font-weight: 600; }
+.peak-track { width: 100%; max-width: 1.4rem; height: 8rem; display: flex; align-items: flex-end; justify-content: center; background: #eef2ee; border-radius: 4px; overflow: hidden; }
+.peak-bar { width: 100%; background: #458865; border-radius: 4px 4px 0 0; transition: height .2s ease; }
+.peak-hour { font-size: .72rem; }
 .totals { max-width: 26rem; margin-left: auto; }
 .totals div { display: flex; justify-content: space-between; gap: .6rem; border-bottom: 1px solid var(--line); padding: .35rem 0; }
 .totals div:last-child { font-weight: 800; }

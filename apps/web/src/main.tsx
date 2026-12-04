@@ -9,12 +9,14 @@ import { Kitchen } from './kitchen';
 import { Service } from './service';
 import type { Role,Session } from './types';
 import { Feedback,Field,formValues,useAction,type ScreenProps } from './ui';
+import { Vouchers } from './vouchers';
 import './style.css';
 
 const views: Record<Role,{ label:string; render:(props:ScreenProps)=>React.ReactNode }[]> = {
   MANAGER:[
     {label:'Tổng quan',render:(p)=><Reports {...p}/>},
     {label:'Thực đơn',render:(p)=><MenuAdmin {...p}/>},
+    {label:'Mã giảm giá',render:(p)=><Vouchers {...p}/>},
     {label:'Bàn và đặt chỗ',render:(p)=><Service {...p} manage/>},
     {label:'Kho nguyên liệu',render:(p)=><Inventory {...p} manage/>},
     {label:'Nhân viên',render:(p)=><Staff {...p}/>},
