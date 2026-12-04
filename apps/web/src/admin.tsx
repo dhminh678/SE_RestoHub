@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { currency,request,useData } from './api';
 import { Icon, type IconName } from './icons';
-import type { Employee,MenuCategory,MenuDetails,Report,Role,Table } from './types';
+import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
@@ -135,7 +135,11 @@ export function Reports({refresh,reload}:ScreenProps) {
   const [filter,setFilter]=useState({from:vietnamDate(0),to:vietnamDate(1),group:'day'});
   const [draft,setDraft]=useState(filter);
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
+  const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({from:filter.from,to:filter.to})}`,refresh);
   const report=data?.value;
+  const peakHours=peakHoursData?.value;
+  const maxVisits=peakHours?.hours.reduce((m,item)=>Math.max(m,item.visits),1) ?? 1;
+  const totalVisits=peakHours?.hours.reduce((sum,item)=>sum+item.visits,0) ?? 0;
   const tables=useData<Table[]>('/tables',refresh);
   const duration=Date.parse(filter.to)-Date.parse(filter.from);
   const previousFilter={...filter,from:new Date(Date.parse(filter.from)-duration).toISOString().slice(0,10),to:filter.from};
@@ -155,15 +159,26 @@ export function Reports({refresh,reload}:ScreenProps) {
   return <>
     <HeaderActions><details className="report-options"><summary>Tùy chọn kỳ báo cáo</summary>
     <Panel title="Kỳ báo cáo" className="report-filters" description="Theo giờ Việt Nam · ngày kết thúc không tính vào kỳ.">
-      <form className="fields" onSubmit={(e)=>{e.preventDefault();setFilter({...draft});}}>
-        <Field label="Từ ngày"><input type="date" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
-        <Field label="Đến trước ngày"><input type="date" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
-        <Field label="Nhóm theo"><select value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
+      <form className="fields" onSubmit={(e)=>{
+        e.preventDefault();
+        const submitted=formValues(e.currentTarget);
+        const next={
+          from:submitted.from || draft.from,
+          to:submitted.to || draft.to,
+          group:submitted.group || draft.group,
+        };
+        setDraft(next);
+        setFilter(next);
+      }}>
+        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
+        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
+        <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
       </form>
     </Panel></details></HeaderActions>
     <DataState source={data} retry={reload}/>
+    {peakHoursData?.error && <Feedback error={peakHoursData.error}/>}
     {report && <>
       <div className="metrics">{metrics.map((metric)=><article key={metric.label}>
         <small>{metric.label}</small><span className={`metric-icon ${metric.tone}`}><Icon name={metric.icon as IconName}/></span>
@@ -186,5 +201,27 @@ export function Reports({refresh,reload}:ScreenProps) {
         reportDate(item.period),item.invoices,currency(item.revenue),
       ])}/></Panel></details>
     </>}
+    {peakHours && <Panel title="Khung giờ cao điểm (Giờ Việt Nam · Asia/Ho_Chi_Minh)">
+      <p className="muted">Đơn vị: {peakHours.unit}{totalVisits === 0 ? ' · Không có lượt phục vụ trong kỳ đã chọn.' : ''}</p>
+      <div className="peak-chart" role="img" aria-label="Biểu đồ lượt phục vụ theo 24 khung giờ Việt Nam">
+        {peakHours.hours.map((item) => {
+          const hh = String(item.hour).padStart(2, '0');
+          const heightPct = item.visits === 0 ? 0 : Math.max(8, Math.round((100 * item.visits) / maxVisits));
+          return (
+            <div key={item.hour} className="peak-col" title={`${hh}:00–${hh}:59: ${item.visits} lượt phục vụ`}>
+              <span className="peak-count">{item.visits}</span>
+              <div className="peak-track">
+                <div className="peak-bar" style={{ height: `${heightPct}%` }} />
+              </div>
+              <span className="peak-hour">{hh}h</span>
+            </div>
+          );
+        })}
+      </div>
+      <Grid columns={['Khung giờ','Lượt phục vụ']} rows={peakHours.hours.map((item)=>{
+        const hh=String(item.hour).padStart(2,'0');
+        return [`${hh}:00–${hh}:59`, item.visits];
+      })}/>
+    </Panel>}
   </>;
 }
