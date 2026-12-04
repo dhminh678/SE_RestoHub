@@ -337,6 +337,8 @@ npm test
 - `npm run build`: build API và frontend.
 - `npm test`: chạy các file `tests/*.test.ts` bằng `node --import tsx --test`, gồm kiểm thử tổng thể (`workflow.test.ts`) và các bộ test theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`).
 
+Kiểm thử giao diện đăng nhập nằm trong `tests/login-ui.test.ts` và cũng chạy trong `npm test`/CI. Để chạy riêng, dùng `npm run test:login-ui`. Bộ test dùng JSDOM để thao tác form React và API thật từ `setupTestApp`, kiểm tra bốn role, sai mật khẩu, role do backend trả về, khởi tạo lại ứng dụng với session còn lưu, đăng xuất và việc không tự focus ô nhập. Kiểm thử DOM không thay thế việc kiểm tra bố cục và bàn phím trên thiết bị thật.
+
 Mặc định, bộ test dùng PGlite để tạo database nhúng, áp dụng migration và chạy kiểm thử tích hợp. GitHub Actions chạy bộ kiểm thử trên PostgreSQL 16 trong database kiểm thử được tạo riêng cho CI.
 
 **Chạy test với PostgreSQL riêng (tùy chọn):**

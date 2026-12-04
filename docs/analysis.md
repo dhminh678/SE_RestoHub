@@ -313,10 +313,10 @@ Các yêu cầu phi chức năng dưới đây được sử dụng làm tiêu c
 
 ### 5.2. Chi tiết các màn hình giao diện chính (Mockup / Prototype)
 
-#### 5.2.1. Giao diện Đăng nhập & Chọn phân hệ vai trò (Login & Role Switcher)
+#### 5.2.1. Giao diện Đăng nhập theo tài khoản (Login)
 - **Thiết bị:** Responsive (PC, Tablet, Mobile)
 - **Use Case liên quan:** `UC01: Đăng nhập hệ thống & Phân quyền`
-- **Mô tả chức năng:** Cho phép chọn nhanh 4 vai trò (Quản lý, Phục vụ, Bếp, Thu ngân) để chuyển đổi ngữ cảnh đăng nhập, giao diện nền hình ảnh nhà hàng, form nhập Tên đăng nhập và Mật khẩu.
+- **Mô tả chức năng (cập nhật theo review PR #17):** Người dùng nhập Tên đăng nhập và Mật khẩu; backend xác thực và trả vai trò trong phiên, ứng dụng mở phân hệ tương ứng. Không có bộ chọn vai trò trước đăng nhập. Giao diện sử dụng nền sáng, bề mặt trắng và màu xanh dương theo bộ bản mẫu nghiệp vụ. Ảnh bên dưới thể hiện bộ chọn vai trò cũ; bố cục form đăng nhập cập nhật được ghi tại [bảng đối chiếu RH-04](ui-review.md). Không thay đổi nguyên tắc phân quyền để khớp ảnh cũ; tệp Figma trực tuyến cần người quản lý thiết kế cập nhật theo luồng xác thực đã thống nhất.
 
 ![Mockup Đăng nhập RestoHub][img_2]
 

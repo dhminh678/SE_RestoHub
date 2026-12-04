@@ -1,25 +1,48 @@
-import { useRef,useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { currency,dateTime,request,useData } from './api';
-import type { Booking,Menu,OrderItem,Table } from './types';
-import { Feedback,Field,formValues,Grid,Panel,statusLabels,useAction,type ScreenProps } from './ui';
-const local = (value: string) => new Date(Date.parse(value) + 7*3_600_000).toISOString().slice(0,16);
-const vietnamTime = (value: string) => new Date(`${value}:00+07:00`).toISOString();
+import { Icon } from './icons';
+import { useMobileViewport } from './mobile-viewport';
+import { Reservations } from './reservations';
+import type { Booking,MenuDetails,OrderItem,Table } from './types';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,statusLabels,useAction,type ScreenProps } from './ui';
 
-export function Service({ refresh,reload,manage = false }: ScreenProps & { manage?:boolean }) {
+export function Service({refresh,reload,manage=false,profile}:ScreenProps & {manage?:boolean;profile?:ReactNode}) {
   const tables = useData<Table[]>('/tables',refresh);
   const [selected,setSelected] = useState('');
+  const [status,setStatus] = useState('ALL');
   const current = tables?.value?.find((table) => table.id === selected);
-  const [editBooking,setEditBooking] = useState<Booking | null>(null);
-  const [showBooking,setShowBooking] = useState(false);
+  const [section,setSection]=useState<'tables'|'bookings'|'account'>('tables');
+  const [detail,setDetail]=useState(false);
+  const [hasDraft,setHasDraft]=useState(false);
+  const detailPane=useRef<HTMLDivElement>(null);
+  const viewport=useMobileViewport(!manage);
+  useEffect(()=>{
+    if(!manage && detail && section==='tables') detailPane.current?.scrollIntoView?.({block:'start'});
+  },[detail,section,selected,manage]);
   const bookings = useData<Booking[]>(current ? `/reservations?table_id=${current.id}` : null,refresh);
   const action = useAction(reload);
-  return <>
-    <Feedback error={tables?.error ?? bookings?.error ?? action.error} message={action.message}/>
-    <Panel title="Sơ đồ bàn">
-      <div className="table-grid">{tables?.value?.map((table) => <button key={table.id} type="button"
+  return <div className={manage ? 'service-shell' : 'service-shell waiter-shell'} data-keyboard={viewport.keyboard}
+    style={{'--keyboard-offset':`${viewport.offset}px`} as CSSProperties}>
+    {!manage && <HeaderActions><div className="waiter-heading"><h1>{section==='bookings' ? 'Đặt bàn' : section==='account' ? 'Tài khoản' : detail && current ? `Bàn ${current.table_number}` : 'Sơ đồ bàn'}</h1>
+      <small>{section==='tables' ? tables?.value ? `${tables.value.filter((table)=>table.status==='OCCUPIED').length} bàn đang phục vụ` : 'Đang tải sơ đồ bàn…' : section==='bookings' ? 'Theo dõi lịch đặt chỗ' : 'Thông tin ca làm việc'}</small>
+    </div></HeaderActions>}
+    <Feedback busy={action.busy} error={action.error} message={action.message}/>
+    <div hidden={!manage && (section!=='tables' || detail)}>
+    <Panel title="Sơ đồ bàn" description={`${tables?.value?.filter((table)=>table.status==='OCCUPIED').length ?? 0} bàn đang phục vụ`}>
+      <FilterChips label="Lọc trạng thái bàn" value={status} change={setStatus} items={[
+        {value:'ALL',label:`Tất cả · ${tables?.value?.length ?? 0}`},
+        ...['AVAILABLE','OCCUPIED','CLEANING','RESERVED'].map((value)=>({value,
+          label:`${statusLabels[value]} · ${tables?.value?.filter((table)=>table.display_status===value).length ?? 0}`})),
+      ]}/>
+      <DataState source={tables} empty={!tables?.value?.some((table)=>status==='ALL' || table.display_status===status)}
+        emptyMessage="Không có bàn ở trạng thái đã chọn." retry={reload}/>
+      <div className="table-grid">{tables?.value?.filter((table)=>status==='ALL' || table.display_status===status).map((table) => <button key={table.id} type="button"
         aria-pressed={table.id===selected} className={`table-card ${table.display_status.toLowerCase()}`}
-        onClick={() => { setSelected(table.id); setEditBooking(null); setShowBooking(false); }}>
-        <strong>{table.table_number}</strong><span>{table.capacity} chỗ</span><span>{statusLabels[table.display_status]}</span>
+        onClick={() => {
+          if(table.id!==selected && hasDraft && !window.confirm('Bạn còn phiếu gọi món chưa gửi. Bỏ phiếu để chuyển bàn?'))return;
+          setSelected(table.id);setDetail(true);
+        }}>
+        <small>BÀN</small><strong>{table.table_number}</strong><span className="table-capacity"><Icon name="staff"/>{table.capacity} chỗ ngồi</span><span className="table-state">{statusLabels[table.display_status]}</span>
       </button>)}</div>
       {manage && <form className="fields" onSubmit={(e) => {
         e.preventDefault(); const b=formValues(e.currentTarget);
@@ -31,7 +54,9 @@ export function Service({ refresh,reload,manage = false }: ScreenProps & { manag
         <button disabled={action.busy}>Thêm bàn</button>
       </form>}
     </Panel>
-    {current && <Panel title={`Bàn ${current.table_number}`}>
+    </div>
+    <div className="table-detail" ref={detailPane} hidden={!manage && (section!=='tables' || !detail)}>
+    {current && <Panel title={`Bàn ${current.table_number}`} actions={!manage && <button type="button" className="secondary" onClick={()=>setDetail(false)}>← Sơ đồ bàn</button>}>
       {manage && <form key={current.id} className="fields" onSubmit={(e) => {
         e.preventDefault(); const b=formValues(e.currentTarget);
         void action.run(() => request(`/tables/${current.id}`,{ ...b,capacity:Number(b.capacity),display_order:Number(b.display_order) },'PATCH'));
@@ -55,78 +80,92 @@ export function Service({ refresh,reload,manage = false }: ScreenProps & { manag
       {current.status==='CLEANING' && <button disabled={action.busy} onClick={() => void action.run(
         () => request(`/tables/${current.id}/cleaned`,{}),'Đã chuyển bàn về Trống')}>Đã dọn xong</button>}
       {current.visit_id && <OrderDesk key={current.visit_id} visitId={current.visit_id} canOrder={!manage && current.status==='OCCUPIED'}
-        canEdit={!manage && current.status==='OCCUPIED'} canServe={!manage} refresh={refresh} reload={reload}/>}
-      <div className="section-title"><h3>Lịch đặt bàn</h3><button className="secondary" onClick={() => {setEditBooking(null);setShowBooking(!showBooking);}}>
-        {showBooking ? 'Đóng biểu mẫu' : 'Đặt bàn'}
-      </button></div>
-      {showBooking && <form key={editBooking?.id ?? 'new'} className="fields" onSubmit={(e) => {
-        e.preventDefault(); const b=formValues(e.currentTarget);
-        void action.run(async () => {
-          await request(editBooking ? `/reservations/${editBooking.id}` : '/reservations',
-            { ...b,table_id:b.table_id,guest_count:Number(b.guest_count),starts_at:vietnamTime(b.starts_at),ends_at:vietnamTime(b.ends_at) },
-            editBooking ? 'PATCH' : 'POST');
-          setShowBooking(false); setEditBooking(null);
-        });
-      }}>
-        <Field label="Tên khách"><input name="guest_name" defaultValue={editBooking?.guest_name} required/></Field>
-        <Field label="Điện thoại"><input name="guest_phone" type="tel" defaultValue={editBooking?.guest_phone} required/></Field>
-        <Field label="Số khách"><input name="guest_count" type="number" min="1" defaultValue={editBooking?.guest_count ?? 1} required/></Field>
-        <Field label="Bàn"><select name="table_id" defaultValue={editBooking?.table_id ?? current.id}>{tables?.value?.map(
-          (table) => <option key={table.id} value={table.id}>{table.table_number} · {table.capacity} chỗ</option>)}</select></Field>
-        <Field label="Từ giờ Việt Nam"><input name="starts_at" type="datetime-local" defaultValue={editBooking ? local(editBooking.starts_at) : undefined} required/></Field>
-        <Field label="Đến giờ Việt Nam"><input name="ends_at" type="datetime-local" defaultValue={editBooking ? local(editBooking.ends_at) : undefined} required/></Field>
-        <Field label="Ghi chú"><input name="note" defaultValue={editBooking?.note ?? ''}/></Field>
-        <button disabled={action.busy}>Lưu đặt bàn</button>
-      </form>}
-      <Grid columns={['Khách','Thời gian','Trạng thái','Thao tác']} rows={(bookings?.value ?? []).map((b) => {
-        const active = b.status==='ACTIVE' && Date.parse(b.ends_at)>Date.now();
-        return [<>{b.guest_name}<small>{b.guest_count} khách · {b.guest_phone}</small></>,
-          <>{dateTime(b.starts_at)}<small>Đến {dateTime(b.ends_at)}</small></>,!active && b.status==='ACTIVE' ? 'Hết hạn' : statusLabels[b.status],
-          active && <div className="actions"><button className="secondary" onClick={() => {setEditBooking(b);setShowBooking(true);}}>Sửa</button>
-            <button className="secondary" disabled={action.busy} onClick={() => {
-              if (window.confirm('Hủy phiếu đặt bàn này?')) void action.run(() => request(`/reservations/${b.id}`,{status:'CANCELLED'},'PATCH'));
-            }}>Hủy</button></div>];
-      })}/>
+        canEdit={!manage && current.status==='OCCUPIED'} canServe={!manage} refresh={refresh} reload={reload} onDraftChange={setHasDraft}/>}
+      <Reservations table={current} tables={tables?.value ?? []} refresh={refresh} reload={reload}/>
     </Panel>}
-  </>;
+    </div>
+    {!manage && <>
+      <div hidden={section!=='bookings'}><Panel title="Đặt bàn"><Reservations tables={tables?.value ?? []} refresh={refresh} reload={reload}/></Panel></div>
+      <div hidden={section!=='account'}>{profile}</div>
+      <nav className="waiter-bottom-nav" aria-label="Điều hướng Phục vụ">
+        {([{value:'tables',label:'Sơ đồ bàn',icon:'tables'},{value:'bookings',label:'Đặt bàn',icon:'calendar'},
+          {value:'account',label:'Tài khoản',icon:'account'}] as const).map((item)=><button type="button" key={item.value}
+            aria-current={section===item.value ? 'page' : undefined} onClick={()=>setSection(item.value)}>
+          <Icon name={item.icon}/><span>{item.label}</span>
+        </button>)}
+      </nav>
+    </>}
+  </div>;
 }
 
-function OrderDesk({ visitId,canOrder,canEdit,canServe,refresh,reload }: ScreenProps & {
-  visitId:string; canOrder:boolean; canEdit:boolean; canServe:boolean;
+function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChange}:ScreenProps & {
+  visitId:string; canOrder:boolean; canEdit:boolean; canServe:boolean;onDraftChange?:(hasDraft:boolean)=>void;
 }) {
-  const menu = useData<Menu[]>(canOrder ? '/menu-items' : null,refresh);
+  const menu = useData<MenuDetails[]>(canOrder ? '/menu-items' : null,refresh);
   const items = useData<OrderItem[]>(`/visits/${visitId}/order-items`,refresh);
-  const [cart,setCart] = useState<{ menu_item_id:string; quantity:number; note:string }[]>([]);
+  const [cart,setCart] = useState<{ menu_item_id:string; quantity:number; note:string; name:string; price:string }[]>([]);
+  const [menuCategory,setMenuCategory] = useState('');
+  const [menuTerm,setMenuTerm] = useState('');
   const [edit,setEdit] = useState<OrderItem | null>(null);
+  useEffect(()=>{onDraftChange?.(cart.length>0);},[cart.length,onDraftChange]);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
   function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
   return <>
-    <Feedback error={menu?.error ?? items?.error ?? action.error} message={action.message}/>
-    {canOrder && <><h3>Ghi món</h3><form className="fields" onSubmit={(e) => {
-      e.preventDefault(); const b=formValues(e.currentTarget);
-      requestId.current=null;
-      setCart([...cart,{ menu_item_id:b.menu_item_id,quantity:Number(b.quantity),note:b.note }]);
-    }}>
-      <Field label="Món"><select name="menu_item_id" required><option value="">Chọn món</option>
-        {menu?.value?.filter((m) => m.is_available).map((m) => <option key={m.id} value={m.id}>{m.name} · {currency(m.sale_price)}</option>)}
-      </select></Field>
-      <Field label="Số lượng"><input name="quantity" type="number" min="1" defaultValue="1" required/></Field>
-      <Field label="Ghi chú"><input name="note" maxLength={1000}/></Field>
-      <button className="secondary" disabled={action.busy}>Thêm vào phiếu</button>
-    </form>
-    {cart.length > 0 && <div className="cart"><ul>{cart.map((line,index) => <li key={index}>
-      {line.quantity} × {menu?.value?.find((m) => m.id===line.menu_item_id)?.name ?? line.menu_item_id} {line.note && ` · ${line.note}`}
-      <button className="secondary" type="button" disabled={action.busy} onClick={() => {requestId.current=null;setCart(cart.filter((_,i) => i!==index));}}>Bỏ</button>
-    </li>)}</ul><button disabled={action.busy} onClick={() => {
-      requestId.current ??= crypto.randomUUID();
-      void action.run(async () => {
-        await request(`/visits/${visitId}/orders`,{ items:cart,request_id:requestId.current,send:true });
-        requestId.current=null; setCart([]);
-      },'Đã gửi bếp');
-    }}>Gửi bếp</button></div>}</>}
+    <Feedback busy={action.busy} error={action.error} message={action.message}/>
+    {canOrder && <div className="order-desk">
+      <h3>Chọn món</h3>
+      <Field label="Tìm món"><input type="search" value={menuTerm} onChange={(e)=>setMenuTerm(e.target.value)} placeholder="Tên hoặc mã món…"/></Field>
+      <FilterChips label="Nhóm món để gọi" value={menuCategory} change={setMenuCategory} items={[
+        {value:'',label:'Tất cả'},...[...new Set((menu?.value ?? []).map((item)=>item.category))].map((name)=>({value:name,label:name})),
+      ]}/>
+      <DataState source={menu} empty={!menu?.value?.some((item)=>(!menuCategory || item.category===menuCategory) &&
+        `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi')))}
+        emptyMessage="Không có món phù hợp với bộ lọc." retry={reload}/>
+      <div className="order-menu-grid">{menu?.value?.filter((item)=>(!menuCategory || item.category===menuCategory) &&
+        `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi'))).map((item)=><button
+          type="button" key={item.id} className="order-menu-item" aria-label={`Thêm ${item.name}`} disabled={action.busy || !item.is_available}
+          onClick={()=>{
+            requestId.current=null;
+            setCart((current)=>{
+              const index=current.findIndex((line)=>line.menu_item_id===item.id && !line.note);
+              return index<0 ? [...current,{menu_item_id:item.id,quantity:1,note:'',name:item.name,price:item.sale_price}]
+                : current.map((line,i)=>i===index ? {...line,quantity:line.quantity+1} : line);
+            });
+          }}>
+          <span className="dish-initial" aria-hidden="true">{item.name.slice(0,1)}</span><strong>{item.name}</strong>
+          <span>{currency(item.sale_price)}</span><small>{item.is_available ? item.category : 'Tạm hết món'}</small>
+        </button>)}</div>
+      <section className="cart" aria-label="Phiếu gọi món">
+        <div className="section-title"><h3>Phiếu gọi món</h3><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} phần</span></div>
+        {!cart.length && <p className="empty">Chạm vào món để thêm vào phiếu.</p>}
+        {cart.map((line,index)=><div className="cart-line" key={index}>
+          <div className="section-title"><strong>{line.name}</strong><button type="button" className="secondary" disabled={action.busy}
+            aria-label={`Bỏ ${line.name}`} onClick={()=>{requestId.current=null;setCart((current)=>current.filter((_,i)=>i!==index));}}>Bỏ</button></div>
+          <div className="quantity-control"><button type="button" className="secondary" aria-label={`Giảm ${line.name}`}
+            disabled={action.busy || line.quantity<=1} onClick={()=>{
+              requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,quantity:item.quantity-1} : item));
+            }}>−</button><output aria-label={`Số lượng ${line.name}`}>{line.quantity}</output>
+            <button type="button" className="secondary" aria-label={`Tăng ${line.name}`} disabled={action.busy} onClick={()=>{
+              requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,quantity:item.quantity+1} : item));
+            }}>+</button></div>
+          <Field label={`Ghi chú ${line.name}`}><input value={line.note} maxLength={1000} disabled={action.busy} placeholder="Ít cay, không hành…"
+            onChange={(e)=>{requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,note:e.target.value} : item));}}/></Field>
+        </div>)}
+        {cart.length>0 && <div className="cart-footer"><div><small>Tiền món dự kiến</small><strong>{currency(cart.reduce((sum,line)=>sum+
+          BigInt(line.quantity)*BigInt(menu?.value?.find((item)=>item.id===line.menu_item_id)?.sale_price ?? line.price),0n))}</strong></div>
+          <button type="button" disabled={action.busy} onClick={()=>{
+            requestId.current ??= crypto.randomUUID();
+            void action.run(async()=>{
+              await request(`/visits/${visitId}/orders`,{items:cart.map(({menu_item_id,quantity,note})=>({menu_item_id,quantity,note})),request_id:requestId.current,send:true});
+              requestId.current=null;setCart([]);
+            },'Đã gửi bếp');
+          }}>{action.busy ? 'Đang gửi…' : 'Gửi bếp'}</button>
+        </div>}
+      </section>
+    </div>}
     <h3>Món trong lượt</h3>
     {edit && <form key={edit.id} className="fields" onSubmit={(e) => {
       e.preventDefault(); const b=formValues(e.currentTarget);
@@ -138,7 +177,7 @@ function OrderDesk({ visitId,canOrder,canEdit,canServe,refresh,reload }: ScreenP
     <Field label="Ghi chú"><input name="note" defaultValue={edit.note ?? ''}/></Field>
     {edit.status!=='DRAFT' && <label className="check"><input name="approved" type="checkbox" required/> Bếp đã đồng ý</label>}
     <button disabled={action.busy}>Lưu món</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Đóng</button></form>}
-    <Grid columns={['Món','SL','Đơn giá','Trạng thái','Thao tác']} rows={(items?.value ?? []).map((item) => [
+    <Grid source={items} emptyMessage="Chưa có món trong lượt phục vụ." columns={['Món','SL','Đơn giá','Trạng thái','Thao tác']} rows={(items?.value ?? []).map((item) => [
       <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),statusLabels[item.status],
       <div className="actions">
         {canServe && item.status==='DONE' && <button disabled={action.busy} onClick={() => void action.run(() => changeItem(item,{action:'served'}))}>Đã phục vụ</button>}
