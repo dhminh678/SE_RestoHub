@@ -8,12 +8,17 @@ import { Kitchen } from "./kitchen";
 import { Service } from "./service";
 import { Vouchers } from "./vouchers";
 import { Icon, type IconName } from "./icons";
+import { useKdsAlerts, type KdsAlertController } from "./kds-alerts";
 import type { Role, Session } from "./types";
 import { Feedback, Field, formValues, HeaderSlot, Panel, useAction, type ScreenProps } from "./ui";
 
 const views: Record<
   Role,
-  { label: string; icon: IconName; render: (props: ScreenProps & {profile:React.ReactNode}) => React.ReactNode }[]
+  {
+    label: string;
+    icon: IconName;
+    render: (props: ScreenProps & { profile: React.ReactNode; kdsAlerts: KdsAlertController }) => React.ReactNode;
+  }[]
 > = {
   MANAGER: [
     { label: "Tổng quan", icon: "overview", render: (p) => <Reports {...p} /> },
@@ -25,7 +30,7 @@ const views: Record<
   ],
   WAITER: [{ label: "Bàn và ghi món", icon: "tables", render: (p) => <Service {...p} profile={p.profile} /> }],
   CHEF: [
-    { label: "Màn hình bếp", icon: "kitchen", render: (p) => <Kitchen {...p} /> },
+    { label: "Màn hình bếp", icon: "kitchen", render: (p) => <Kitchen {...p} kdsAlerts={p.kdsAlerts} /> },
     { label: "Kho bếp", icon: "inventory", render: (p) => <Inventory {...p} manage={false} /> },
   ],
   CASHIER: [{ label: "Thu ngân", icon: "cashier", render: (p) => <Cashier {...p} /> }],
@@ -144,6 +149,8 @@ function Workspace({
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
   const action = useAction(reload);
   const role = session.user.role_code;
+  const kdsAlerts = useKdsAlerts();
+  const notifyIncomingOrder = kdsAlerts.notifyIncomingOrder;
   useEffect(() => {
     let active = true;
     const socket = io(apiOrigin || window.location.origin, {
@@ -171,6 +178,8 @@ function Workspace({
           setAnnouncement(
             `Bàn ${item.table_number} · ${item.item_name} đã xong`,
           );
+        if (role === "CHEF" && event === "NEW_ORDER_EVENT" && item?.id)
+          notifyIncomingOrder(String(item.id));
         reload();
       });
     }
@@ -180,9 +189,10 @@ function Workspace({
     return () => {
       active = false;
       window.clearInterval(interval);
+      socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [session.token, reload, role]);
+  }, [session.token, reload, role, notifyIncomingOrder]);
   const pages = views[role];
   const signOut=()=>void action.run(async()=>{await request('/auth/logout',{});logout();});
   const profile=<Panel title="Tài khoản của tôi">
@@ -237,7 +247,7 @@ function Workspace({
         <main>
           <Feedback error={action.error}/>
           {announcement && <div className="notice" role="status">{announcement} <button className="secondary" onClick={()=>setAnnouncement('')}>Đóng</button></div>}
-          <div key={page}>{pages[page].render({refresh,reload,profile})}</div>
+          <div key={page}>{pages[page].render({refresh,reload,profile,kdsAlerts})}</div>
         </main>
       </div>
     </div>

@@ -139,5 +139,5 @@ export async function setupTestApp(t: TestContext, options?: { seedUsers?: boole
     return socket;
   }
 
-  return { db, base, api, login, connectSocket };
+  return { db, base, api, login, connectSocket, io };
 }

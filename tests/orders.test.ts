@@ -168,3 +168,96 @@ test('Orders · luồng trạng thái KDS, optimistic locking version và quy t�
   }, 'PATCH');
   assert.equal(cancelled.status, 'CANCELLED');
 });
+
+test('Orders · KDS giữ thứ tự FIFO theo sent_at, phân quyền và đồng bộ nhiều thiết bị', async (t) => {
+  const { api, connectSocket, managerToken, waiterToken, chefToken, cashierToken, dish, drink, visit } =
+    await prepareOrderContext(t);
+
+  // Chỉ vai trò Bếp mới được đọc hàng đợi KDS
+  await api('/kitchen/queue', 403, managerToken);
+  await api('/kitchen/queue', 403, waiterToken);
+  await api('/kitchen/queue', 403, cashierToken);
+
+  // Tạo 2 phiếu nháp nhưng gửi phiếu thứ 2 trước -> KDS phải xếp theo sent_at (FIFO)
+  const firstDraft = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: false,
+    items: [{ menu_item_id: dish.id, quantity: 1, note: 'Gửi sau' }],
+  });
+  const secondDraft = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: false,
+    items: [{ menu_item_id: drink.id, quantity: 2, note: 'Gửi trước' }],
+  });
+
+  const chefSocket1 = await connectSocket(chefToken);
+  const chefSocket2 = await connectSocket(chefToken);
+  const waiterSocket = await connectSocket(waiterToken);
+
+  const chefEvents1: string[] = [];
+  const chefEvents2: string[] = [];
+  chefSocket1.on('NEW_ORDER_EVENT', (order: { id: string }) => chefEvents1.push(order.id));
+  chefSocket2.on('NEW_ORDER_EVENT', (order: { id: string }) => chefEvents2.push(order.id));
+
+  await api(`/orders/${secondDraft.id}/send`, 200, waiterToken, {});
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await api(`/orders/${firstDraft.id}/send`, 200, waiterToken, {});
+  // Gửi lại không phát trùng NEW_ORDER_EVENT
+  await api(`/orders/${firstDraft.id}/send`, 200, waiterToken, {});
+
+  const queue = await api<any[]>('/kitchen/queue', 200, chefToken);
+  assert.equal(queue.length, 2);
+  assert.equal(queue[0].order_id, secondDraft.id);
+  assert.equal(queue[1].order_id, firstDraft.id);
+  assert.ok(Date.parse(queue[0].sent_at) <= Date.parse(queue[1].sent_at));
+  assert.equal(queue[0].table_number, 'B01');
+  assert.equal(queue[0].quantity, 2);
+  assert.equal(queue[0].note, 'Gửi trước');
+  assert.deepEqual(chefEvents1, [secondDraft.id, firstDraft.id]);
+  assert.deepEqual(chefEvents2, [secondDraft.id, firstDraft.id]);
+
+  // Hai thiết bị Bếp thao tác liên tiếp và đồng bộ trạng thái về Phục vụ
+  const updatedPromise = new Promise<{ id: string; status: string; version: number }>((resolve) =>
+    waiterSocket.once('ORDER_ITEM_UPDATED_EVENT', resolve),
+  );
+  const started = await api(
+    `/order-items/${queue[0].id}`,
+    200,
+    chefToken,
+    { version: queue[0].version, action: 'start' },
+    'PATCH',
+  );
+  const updatedEvent = await updatedPromise;
+  assert.equal(updatedEvent.id, queue[0].id);
+  assert.equal(updatedEvent.status, 'COOKING');
+
+  // Thiết bị thứ 2 dùng version cũ bị 409, phải tải lại queue để lấy version mới rồi hoàn thành
+  await api(`/order-items/${queue[0].id}`, 409, chefToken, { version: queue[0].version, action: 'start' }, 'PATCH');
+  const reloadedQueue = await api<any[]>('/kitchen/queue', 200, chefToken);
+  const currentItem = reloadedQueue.find((item) => item.id === queue[0].id);
+  assert.equal(currentItem.version, started.version);
+
+  const completedPromise = new Promise<{ id: string; table_number: string; item_name: string; status: string }>(
+    (resolve) => waiterSocket.once('DISH_COMPLETED_EVENT', resolve),
+  );
+  const done = await api(
+    `/order-items/${currentItem.id}`,
+    200,
+    chefToken,
+    { version: currentItem.version, action: 'done' },
+    'PATCH',
+  );
+  const completedEvent = await completedPromise;
+  assert.equal(completedEvent.id, currentItem.id);
+  assert.equal(completedEvent.status, 'DONE');
+  assert.equal(completedEvent.table_number, 'B01');
+
+  // Quản lý và Thu ngân không được cập nhật trạng thái món
+  await api(`/order-items/${currentItem.id}`, 403, managerToken, { version: done.version, action: 'served' }, 'PATCH');
+  await api(`/order-items/${currentItem.id}`, 403, cashierToken, { version: done.version, action: 'served' }, 'PATCH');
+
+  // Phục vụ xác nhận đã phục vụ -> món rời khỏi hàng đợi KDS
+  await api(`/order-items/${currentItem.id}`, 200, waiterToken, { version: done.version, action: 'served' }, 'PATCH');
+  const finalQueue = await api<any[]>('/kitchen/queue', 200, chefToken);
+  assert.equal(finalQueue.some((item) => item.id === currentItem.id), false);
+});

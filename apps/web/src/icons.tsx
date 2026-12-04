@@ -1,4 +1,4 @@
-export type IconName = 'overview' | 'menu' | 'tables' | 'inventory' | 'staff' | 'kitchen' | 'cashier' | 'calendar' | 'account' | 'logout' | 'refresh' | 'search' | 'clock' | 'check' | 'wallet' | 'trend' | 'bell' | 'play' | 'note';
+export type IconName = 'overview' | 'menu' | 'tables' | 'inventory' | 'staff' | 'kitchen' | 'cashier' | 'calendar' | 'account' | 'logout' | 'refresh' | 'search' | 'clock' | 'check' | 'wallet' | 'trend' | 'bell' | 'play' | 'note' | 'volume';
 
 const paths: Record<IconName, string> = {
   overview: 'M4 3v17h17M7 14l4-5 4 3 5-7',
@@ -20,6 +20,7 @@ const paths: Record<IconName, string> = {
   bell: 'M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3h4M12 2v2',
   play: 'm8 4 12 8-12 8V4Z',
   note: 'M4 4h16v13H9l-5 4V4Zm4 5h8m-8 4h5',
+  volume: 'M11 5 6 9H2v6h4l5 4V5Zm4.5 3.5a5 5 0 0 1 0 7m2.8-9.8a9 9 0 0 1 0 12.6',
 };
 
 export function Icon({ name }: { name: IconName }) {
