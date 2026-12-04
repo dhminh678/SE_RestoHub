@@ -27,9 +27,17 @@
 
 Bản demo dùng hộp thoại in của trình duyệt. Thu ngân có thể mở ngay hóa đơn sau khi thanh toán hoặc vào **Hóa đơn đã thanh toán → Tra cứu → Xem hóa đơn**, rồi bấm **In hóa đơn**. Chọn khổ giấy trong hộp thoại. Bố cục hóa đơn rộng tối đa 72 mm, phù hợp với khổ 80 mm có lề 4 mm mỗi bên. Có thể chọn **Lưu dưới dạng PDF** để nghiệm thu.
 
-Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Lệnh in chỉ chạy trên trình duyệt. Hủy in hoặc máy in gặp lỗi không làm thay đổi trạng thái thanh toán. Nếu mất mạng khi đã mở hóa đơn, vẫn có thể in từ nội dung đang hiển thị. Nếu cần tra cứu lại, kết nối lại rồi mở đúng mã hóa đơn.
+Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Nút **In hóa đơn** gọi `window.print()`. Luồng này không gửi yêu cầu xác nhận thanh toán. Nếu cần tra cứu lại hóa đơn khi mất mạng, kết nối lại rồi mở đúng mã hóa đơn.
 
-Đã kiểm tra với Thu ngân trên Chromium ở 1440×900 và xuất PDF khổ 80 mm. Bản in chỉ có hóa đơn, với tổng thanh toán 117.000 ₫ sau giảm 13.000 ₫. Kiểm thử tự động thay `window.print` bằng hàm trả về ngay để mô phỏng kết thúc thao tác in, sau đó bật chế độ offline, tải lại trang khi online, tra cứu và in lại. Mã, nội dung và số lượng hóa đơn trong CSDL giữ nguyên. Hộp thoại in tương tác chưa được kiểm tra thủ công trong lần chạy tự động này.
+Bộ kiểm thử được bàn giao trong `tests/checkout.test.ts` kiểm tra API thanh toán và tra cứu hóa đơn. Sau thanh toán, test gọi `GET /api/invoices/:id` hai lần và đối chiếu toàn bộ dữ liệu trả về với hóa đơn đã lưu. Truy vấn CSDL xác nhận lượt phục vụ vẫn có đúng một hóa đơn ở trạng thái `PAID`. Test cũng kiểm tra gửi lại yêu cầu thanh toán với cùng `request_id` trả về cùng hóa đơn và các yêu cầu xung đột bị từ chối.
+
+Kết quả trên xác nhận hành vi API và tính bất biến của hóa đơn. Bộ test được bàn giao chưa kiểm tra nút in, hộp thoại trình duyệt, bản in/PDF hoặc thao tác offline. Các tình huống này cần được thực hiện và ghi bằng chứng riêng trước khi đánh dấu tiêu chí nghiệm thu tương ứng.
+
+Các bước kiểm tra trình duyệt còn chờ thực hiện:
+
+- [ ] Với tài khoản Thu ngân ở 1440×900, mở hóa đơn đã thanh toán, bấm **In hóa đơn** và chọn **Lưu dưới dạng PDF**. So sánh mã, bàn, thời gian, món, giảm giá và tổng tiền với hóa đơn đã lưu. Ghi trình duyệt, khổ giấy, commit và đính kèm bản PDF hoặc ảnh xem trước.
+- [ ] Hủy hộp thoại in, tra cứu lại và in lại đúng mã hóa đơn. Xác nhận dữ liệu hóa đơn giữ nguyên và CSDL vẫn có đúng một hóa đơn `PAID` cho lượt phục vụ.
+- [ ] Mở sẵn hóa đơn, chuyển trình duyệt sang offline rồi thử in nội dung đang hiển thị. Kết nối lại, tải lại trang, tra cứu và in lại. Ghi kết quả thực tế và kiểm tra lại mã, nội dung cùng số lượng hóa đơn.
 
 Theo phạm vi đã chốt cho Issue #11, nghiệm thu bằng bản xem trước trình duyệt hoặc PDF. Tình huống hết giấy trên máy in vật lý được ghi là chưa kiểm thử và nằm ngoài phạm vi bản demo này. `window.print()` mở hộp thoại in và trả về `undefined`; ứng dụng không nhận được xác nhận đã in ra giấy. Khi thiết bị in gặp lỗi, Thu ngân xử lý trên thiết bị/hệ điều hành, rồi mở lại hóa đơn cũ để in lại. Không suy ra kết quả in vật lý từ sự kiện `afterprint`.
 
