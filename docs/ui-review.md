@@ -65,10 +65,17 @@ Test thứ tư trong `tests/cashier-ui.test.ts` giả lập backend đã ghi hó
 
 Test thứ năm trong `tests/cashier-ui.test.ts` nhấn `Làm mới` sau khi mất phản hồi để tải lại `/api/tables` khi B01 đã chuyển sang `CLEANING` trên backend, xác nhận B01 vẫn hiển thị trong danh sách từ `uncertainByVisit` với trạng thái chờ xác nhận lại, chuyển sang B02 rồi quay lại B01 và thử xác nhận thành công với đúng 1 hóa đơn trong DB.
 
+## Sửa P2 — Đứt body JSON, HTTP 408 và chồng lấn header POS
+
+- `apps/web/src/api.ts`: chỉ bỏ qua lỗi parse JSON khi `!response.ok`; khi `response.ok` (và khác `204`) thì `await response.json()` phải giữ nguyên lỗi stream/JSON để không trả về `null` như đã thành công. `Checkout` kiểm tra thêm hóa đơn trả về có `id` hợp lệ trước khi xóa `uncertainByVisit`.
+- `apps/web/src/cashier.tsx`: loại trừ `error.status !== 408` khỏi nhánh từ chối dứt khoát `< 500`, giúp HTTP `408` timeout giữ trạng thái `uncertain` cùng `request_id`, `quote_key`, `preview` và `confirmPending`.
+- `apps/web/src/style.css`: bỏ `position: absolute` của `.app-cashier .workspace-header-slot` và tách `margin-left: auto` khỏi `.app-cashier .account` để tab `Thanh toán` / `Tra cứu hóa đơn` nằm giữa dòng và không đè lên `.workspace-status` (chấm kết nối và nút `Làm mới`); ở `<= 700px` dùng `flex-wrap: wrap` đưa thanh tab xuống hàng thứ hai không chồng chéo.
+- Hai test mới (thứ 6 và thứ 7) trong `tests/cashier-ui.test.ts` kiểm tra đứt body JSON sau phản hồi `201` và HTTP `408`, sau đó chuyển B01 → B02 → B01 và thử xác nhận lại vẫn giữ cùng `request_id`, `quote_key`, payload và chỉ có 1 hóa đơn trong DB.
+
 ## Kiểm chứng
 
 - `npm run check` và `npm run build`: đạt trên Linux, Node.js 24.
-- CI `verify` trên GitHub Actions (PostgreSQL 16) tại `013b63c`: `npm run check`, `npm run build`, `npm run db:migrate` và `npm test` (52/52) đều đạt; Vercel Preview thành công.
+- CI `verify` trên GitHub Actions (PostgreSQL 16) tại `013b63c` (52/52) và `cc15a91` (53/53): `npm run check`, `npm run build`, `npm run db:migrate` và `npm test` đều đạt; Vercel Preview thành công.
 - `npm test` với PostgreSQL 16.16 thật trên Linux: 51/51 đạt sau khi thêm test P3 bộ đếm KDS; số dòng và SHA-256 toàn bộ bảng public giữ nguyên; không còn schema test. Bản P2 checkout trước đó đã đạt 50/50; bản P2 Empty của KDS đã đạt 47/47.
 - Có kiểm tra thêm công suất bàn thật và hiển thị dòng món/tạm tính trước báo giá; xác nhận thanh toán vẫn bị khóa khi chưa có báo giá.
 - Chromium 1440×900 với API thật và PGlite riêng: giữ request checkout B01, thử bấm B02 và mở hóa đơn lịch sử; các nút bị khóa, response mở đúng hóa đơn B01 rồi cho chọn B02. Kiểm tra thêm request tra cứu đã chạy từ trước: callback checkout B02 không ghi đè hóa đơn B04 mới đang xem. Không tạo hóa đơn trùng, không có lỗi JavaScript chưa xử lý hoặc tràn ngang toàn trang.
@@ -78,8 +85,9 @@ Test thứ năm trong `tests/cashier-ui.test.ts` nhấn `Làm mới` sau khi m�
 - Windows (bản sửa P2 Empty của KDS, `0468ddb`): 47/47 test đạt trên PostgreSQL 16.16.
 - Windows (bản sửa P2 checkout, `fc82a89`): check, build và 50/50 test đạt trên PostgreSQL 16.16.
 - Windows (bản sửa P3 KDS, `a025b46`): check, build và 51/51 test đạt trên PostgreSQL 16.16.
-- Windows (bản sửa P2 giữ `request_id`, `013b63c`): check, build và 52/52 test đạt trên PGlite (đã được xác nhận trên CI PostgreSQL 16 tại `013b63c`).
-- Windows (bổ sung test nhánh `Làm mới` danh sách bàn sau commit `013b63c`): check, build và 53/53 test đạt trên PGlite.
+- Windows (bản sửa P2 giữ `request_id`, `013b63c`): check, build và 52/52 test đạt trên PGlite (CI PostgreSQL 16 đạt).
+- Windows (bổ sung test nhánh `Làm mới`, `cc15a91`): check, build và 53/53 test đạt trên PGlite (CI PostgreSQL 16 đạt).
+- Windows (bản sửa 3 P2 sau `cc15a91`): `npm run check`, `npm run build` và 55/55 test đạt trên PGlite; kiểm tra trực tiếp trên trình duyệt với `npm run demo` ở 1440×900 (khoảng hở ngang giữa `.workspace-header-slot` và `.workspace-status` đạt 349 px, click thật nút `Làm mới` gọi đúng API và không đổi tab, 0 lỗi console, không tràn ngang) và 390×844 (thanh tab xuống hàng 2 gọn gàng, không tràn ngang).
 - Chưa thử bàn phím ảo Android/iOS thật.
 - Package manifest và lockfile giữ nguyên từ adfd8d9; ws vẫn 8.23.1.
 

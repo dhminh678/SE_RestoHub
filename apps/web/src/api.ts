@@ -20,13 +20,13 @@ export async function request<T>(path: string, body?: object, method = body ? 'P
     headers: { ...(body && { 'Content-Type':'application/json' }), ...(token && { Authorization:`Bearer ${token}` }) },
   });
   if (response.status === 204) return undefined as T;
-  const data = await response.json().catch(() => null);
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
     if (response.status === 401 && path !== '/auth/login') window.dispatchEvent(new Event('restohub.expired'));
     const detail = data?.fields ? Object.values(data.fields).flat().join(' · ') : '';
     throw new ApiError([data?.error ?? 'Không thể gửi yêu cầu', detail].filter(Boolean).join(' · '), response.status);
   }
-  return data as T;
+  return await response.json() as T;
 }
 
 export function useData<T>(path: string | null, refresh: number) {

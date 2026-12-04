@@ -183,11 +183,14 @@ function Checkout({visit,tableNumber,capacity,pending,refresh,reload,onPaid,onBu
           onBusyChange(true);
           try {
             const result=await request<Invoice>(`/visits/${visit}/checkout`,{...confirmedPayload,request_id:requestId});
+            if (!result || typeof result!=='object' || !('id' in result)) {
+              throw new Error('Phản hồi hóa đơn không hợp lệ.');
+            }
             confirming.current=false;setUncertain(false);onUncertainChange(null);
             onPaid(visit,result);reload();
           } catch (error) {
-            // Keep the same quote/request_id for retry after an uncertain network result.
-            if (error instanceof ApiError && error.status<500) {
+            // Keep the same quote/request_id for retry after an uncertain network or timeout result.
+            if (error instanceof ApiError && error.status<500 && error.status!==408) {
               confirming.current=false;setUncertain(false);confirmation.current=null;onUncertainChange(null);
               revision.current++;setPreview(null);setConfirmPending(false);
               setNotice('Chưa xác nhận thanh toán. Hãy xem lại tiền thanh toán và kiểm tra thông tin.');
