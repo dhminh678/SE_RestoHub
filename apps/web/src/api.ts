@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Role, Session, User } from './types';
 
 export type { Role, Session, User };
-export const apiOrigin = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/,'') ?? '';
+export const apiOrigin = (import.meta.env?.VITE_API_URL as string | undefined)?.replace(/\/$/,'') ?? '';
 
 export function getSession(): Session | null {
   try { return JSON.parse(sessionStorage.getItem('restohub.session') ?? 'null'); }
