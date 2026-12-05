@@ -193,9 +193,10 @@ export function Reports({refresh,reload}:ScreenProps) {
   const handleExport = async (format: 'xlsx' | 'pdf') => {
     setExporting(format);
     setExportError(null);
+    setFilter(draft);
     try {
-      const query = new URLSearchParams({ ...filter, format });
-      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${filter.from}-${filter.to}.${format}`);
+      const query = new URLSearchParams({ ...draft, format });
+      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${draft.from}-${draft.to}.${format}`);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Không thể xuất báo cáo');
     } finally {
@@ -232,9 +233,9 @@ export function Reports({refresh,reload}:ScreenProps) {
         setDraft(next);
         setFilter(next);
       }}>
-        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
-        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
-        <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
+        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft((prev)=>({...prev,from:e.target.value}))}/></Field>
+        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft((prev)=>({...prev,to:e.target.value}))}/></Field>
+        <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft((prev)=>({...prev,group:e.target.value}))}>
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
         <button type="button" className="secondary" disabled={exporting !== null} onClick={() => void handleExport('xlsx')}>

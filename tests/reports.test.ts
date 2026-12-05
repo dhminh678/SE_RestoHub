@@ -5,7 +5,6 @@ import ExcelJS from 'exceljs';
 import { JSDOM } from 'jsdom';
 import { PDFParse } from 'pdf-parse';
 import React from 'react';
-import { createRoot } from 'react-dom/client';
 import { buildRevenueWorkbook } from '../apps/api/src/report-export.js';
 import { setupTestApp } from './support.js';
 
@@ -346,8 +345,24 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     Array.from({ length: 24 }, (_, hour) => ({ hour, visits: overrides[hour] ?? 0 }));
 
   let useUpdatedRange = false;
+  let lastExportUrl = '';
+  const prevCreateObjectURL = URL.createObjectURL;
+  const prevRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:http://localhost:5173/mock-report';
+  URL.revokeObjectURL = () => undefined;
+
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.includes('/api/tables')) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url.includes('/api/reports/export?')) {
+      lastExportUrl = url;
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="report.xlsx"' },
+      });
+    }
     if (url.includes('/api/reports/revenue?')) {
       return new Response(
         JSON.stringify({
@@ -380,6 +395,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
   }) as typeof fetch;
 
+  const { createRoot } = await import('react-dom/client');
   const adminModulePath = '../apps/web/src/admin.tsx';
   const { Reports } = (await import(adminModulePath)) as {
     Reports: React.ComponentType<{ refresh: number; reload: () => void }>;
@@ -409,6 +425,8 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
       Event: prevGlobals.Event,
       FormData: prevGlobals.FormData,
     });
+    URL.createObjectURL = prevCreateObjectURL;
+    URL.revokeObjectURL = prevRevokeObjectURL;
   });
 
   root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
@@ -447,4 +465,22 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   await waitFor(() => container.querySelectorAll('.peak-chart .peak-col')[9]?.querySelector('.peak-count')?.textContent?.trim() === '4');
 
   assertChartAndTableMatch({ 9: 4, 19: 7 });
+
+  // Đổi kỳ lọc trên form rồi bấm Xuất Excel ngay (chưa bấm Xem báo cáo) -> phải xuất đúng kỳ mới
+  const setInputValue = (el: HTMLInputElement, val: string) => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(el, val);
+    el.dispatchEvent(new win.Event('input', { bubbles: true }));
+    el.dispatchEvent(new win.Event('change', { bubbles: true }));
+  };
+  setInputValue(fromInput, '2026-04-01');
+  setInputValue(toInput, '2026-04-15');
+  await flush();
+  const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+    b.textContent?.includes('Xuất Excel'),
+  );
+  assert.ok(exportBtn);
+  exportBtn.click();
+  await waitFor(() => lastExportUrl !== '');
+  assert.match(lastExportUrl, /from=2026-04-01/);
+  assert.match(lastExportUrl, /to=2026-04-15/);
 });
