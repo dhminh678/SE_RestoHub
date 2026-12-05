@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { currency, request, uploadMenuImage, useData } from './api';
+import { currency, downloadFile, request, uploadMenuImage, useData } from './api';
 import { Icon, type IconName } from './icons';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
@@ -182,12 +182,27 @@ function RevenueChart({series}: {series:Report['series']}) {
 export function Reports({refresh,reload}:ScreenProps) {
   const [filter,setFilter]=useState({from:vietnamDate(0),to:vietnamDate(1),group:'day'});
   const [draft,setDraft]=useState(filter);
+  const [exporting,setExporting]=useState<'xlsx' | 'pdf' | null>(null);
+  const [exportError,setExportError]=useState<string | null>(null);
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({from:filter.from,to:filter.to})}`,refresh);
   const report=data?.value;
   const peakHours=peakHoursData?.value;
   const maxVisits=peakHours?.hours.reduce((m,item)=>Math.max(m,item.visits),1) ?? 1;
   const totalVisits=peakHours?.hours.reduce((sum,item)=>sum+item.visits,0) ?? 0;
+  const handleExport = async (format: 'xlsx' | 'pdf') => {
+    setExporting(format);
+    setExportError(null);
+    setFilter(draft);
+    try {
+      const query = new URLSearchParams({ ...draft, format });
+      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${draft.from}-${draft.to}.${format}`);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Không thể xuất báo cáo');
+    } finally {
+      setExporting(null);
+    }
+  };
   const tables=useData<Table[]>('/tables',refresh);
   const duration=Date.parse(filter.to)-Date.parse(filter.from);
   const previousFilter={...filter,from:new Date(Date.parse(filter.from)-duration).toISOString().slice(0,10),to:filter.from};
@@ -218,12 +233,19 @@ export function Reports({refresh,reload}:ScreenProps) {
         setDraft(next);
         setFilter(next);
       }}>
-        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
-        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
-        <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
+        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft((prev)=>({...prev,from:e.target.value}))}/></Field>
+        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft((prev)=>({...prev,to:e.target.value}))}/></Field>
+        <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft((prev)=>({...prev,group:e.target.value}))}>
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
+        <button type="button" className="secondary" disabled={exporting !== null} onClick={() => void handleExport('xlsx')}>
+          {exporting === 'xlsx' ? 'Đang xuất Excel...' : 'Xuất Excel (.xlsx)'}
+        </button>
+        <button type="button" className="secondary" disabled={exporting !== null} onClick={() => void handleExport('pdf')}>
+          {exporting === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF (.pdf)'}
+        </button>
       </form>
+      <Feedback error={exportError ?? undefined}/>
     </Panel></details></HeaderActions>
     <DataState source={data} retry={reload}/>
     {peakHoursData?.error && <Feedback error={peakHoursData.error}/>}
