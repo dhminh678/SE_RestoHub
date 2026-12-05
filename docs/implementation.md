@@ -23,6 +23,28 @@
 - Báo cáo nhận `from` và `to` theo định dạng `YYYY-MM-DD`, tính từ ngày đầu đến trước ngày cuối theo giờ Việt Nam. `group` nhận `day`, `week` hoặc `month`.
 - Migration có thêm các trường nhận diện lần gửi lại trong `orders` và `invoices`, cùng khóa xem trước hóa đơn. Các trường này bổ sung cho lược đồ trong tài liệu thiết kế.
 
+## In hóa đơn qua trình duyệt (RH-10, phạm vi bàn giao RH-13)
+
+Bản demo dùng hộp thoại in của trình duyệt. Thu ngân có thể mở ngay hóa đơn sau khi thanh toán hoặc vào **Hóa đơn đã thanh toán → Tra cứu → Xem hóa đơn**, rồi bấm **In hóa đơn**. Chọn khổ giấy trong hộp thoại. Bố cục hóa đơn rộng tối đa 72 mm, phù hợp với khổ 80 mm có lề 4 mm mỗi bên. Có thể chọn **Lưu dưới dạng PDF** để nghiệm thu.
+
+Bản in lấy mã, số bàn, danh sách món, giảm giá, tổng tiền và thời gian thanh toán từ hóa đơn đã lưu. Mã giảm giá được hiển thị khi hóa đơn có `voucher_code`. Thành phần hóa đơn dùng chung nằm trong `apps/web/src/receipt.tsx`. Nút **In hóa đơn** gọi `window.print()`. Luồng này không gửi yêu cầu xác nhận thanh toán. Nếu cần tra cứu lại hóa đơn khi mất mạng, kết nối lại rồi mở đúng mã hóa đơn.
+
+Bộ kiểm thử được bàn giao trong `tests/checkout.test.ts` kiểm tra API thanh toán và tra cứu hóa đơn. Sau thanh toán, test gọi `GET /api/invoices/:id` hai lần và đối chiếu toàn bộ dữ liệu trả về với hóa đơn đã lưu. Truy vấn CSDL xác nhận lượt phục vụ vẫn có đúng một hóa đơn ở trạng thái `PAID`. Test cũng kiểm tra gửi lại yêu cầu thanh toán với cùng `request_id` trả về cùng hóa đơn và các yêu cầu xung đột bị từ chối.
+
+Test trong `tests/cashier-ui.test.ts` mở hóa đơn qua giao diện Thu ngân và kiểm tra mã voucher đã lưu, trường hợp voucher rỗng và phản hồi cũ thiếu `voucher_code`. Test dùng JSDOM, thay `window.print` bằng hàm đếm số lần gọi và chặn fetch để mô phỏng mất mạng. Khi bấm **In hóa đơn**, test xác nhận hàm in được gọi, không có request mới và nội dung hóa đơn giữ nguyên. Sau khi khôi phục fetch, test đối chiếu dữ liệu API và xác nhận đúng một hóa đơn `PAID` cho lượt phục vụ. Kiểm thử API cũng đối chiếu mã voucher sau khi voucher bị ngừng kích hoạt.
+
+Các kết quả trên xác nhận hành vi API, DOM và lời gọi hàm in. Hộp thoại trình duyệt, bản in/PDF và chuyển offline trên trình duyệt thật còn chờ nghiệm thu, cần ghi bằng chứng riêng theo checklist dưới đây.
+
+Các bước kiểm tra trình duyệt còn chờ thực hiện:
+
+- [ ] Với tài khoản Thu ngân ở 1440×900, mở hóa đơn đã thanh toán, bấm **In hóa đơn** và chọn **Lưu dưới dạng PDF**. So sánh mã, bàn, thời gian, món, giảm giá và tổng tiền với hóa đơn đã lưu. Ghi trình duyệt, khổ giấy, commit và đính kèm bản PDF hoặc ảnh xem trước.
+- [ ] Hủy hộp thoại in, tra cứu lại và in lại đúng mã hóa đơn. Xác nhận dữ liệu hóa đơn giữ nguyên và CSDL vẫn có đúng một hóa đơn `PAID` cho lượt phục vụ.
+- [ ] Mở sẵn hóa đơn, chuyển trình duyệt sang offline rồi thử in nội dung đang hiển thị. Kết nối lại, tải lại trang, tra cứu và in lại. Ghi kết quả thực tế và kiểm tra lại mã, nội dung cùng số lượng hóa đơn.
+
+Theo phạm vi đã chốt cho Issue #11, nghiệm thu bằng bản xem trước trình duyệt hoặc PDF. Tình huống hết giấy trên máy in vật lý được ghi là chưa kiểm thử và nằm ngoài phạm vi bản demo này. `window.print()` mở hộp thoại in và trả về `undefined`; ứng dụng không nhận được xác nhận đã in ra giấy. Khi thiết bị in gặp lỗi, Thu ngân xử lý trên thiết bị/hệ điều hành, rồi mở lại hóa đơn cũ để in lại. Không suy ra kết quả in vật lý từ sự kiện `afterprint`.
+
+Trước khi đóng Issue #11, chạy `npm run check`, `npm run build` và `npm test` trên commit của PR. Workflow `.github/workflows/ci.yml` chạy cả ba lệnh khi mở hoặc cập nhật PR và khi push lên `main`. Ghi link lần chạy thành công trong PR. Kết quả deploy Vercel chỉ xác nhận phần build/deploy tương ứng.
+
 ## Phần còn mở
 
 - Thiết kế đích bổ sung Outbox Worker, scheduler đặt bàn, audit và API mới. Backend hiện phát sự kiện sau khi thao tác ghi thành công. Cơ sở dữ liệu hiện có một hóa đơn theo `table_visits.id`, với nhiều phiếu gọi món cho một lượt.
@@ -30,5 +52,5 @@
 - Tải ảnh và nén ảnh trong ứng dụng. Bản hiện tại dùng URL ảnh.
 - Màn hình quản lý mã giảm giá. Bản hiện tại cung cấp API tạo mã.
 - Âm báo KDS, bộ đếm thời gian chờ, báo cáo giờ cao điểm và xuất báo cáo Excel/PDF.
-- Tích hợp thiết bị POS chuyên dụng, kiểm thử đa thiết bị và đo các mục tiêu NFR trên môi trường triển khai. Bản hiện tại in hóa đơn qua hộp thoại trình duyệt.
+- Kiểm thử đa thiết bị và đo các mục tiêu NFR trên môi trường triển khai.
 - Triển khai nhiều tiến trình API cần cơ chế Socket.IO và bộ đếm đăng nhập dùng chung. Bản hiện tại dùng một tiến trình.

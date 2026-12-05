@@ -15,13 +15,14 @@ export function Bill({data,children,provisional=false,unavailable=false}: {data:
 }
 
 export function InvoiceReceipt({invoice}: {invoice:Invoice}) {
-  return <section className="panel printable" aria-label="Hóa đơn đã thanh toán">
-    <div className="panel-heading"><div><small>HÓA ĐƠN ĐÃ THANH TOÁN</small><h2>{invoice.code}</h2></div>
+  return <section className="panel printable invoice-receipt" aria-label="Hóa đơn đã thanh toán">
+    <div className="panel-heading invoice-receipt-header"><div><small>HÓA ĐƠN ĐÃ THANH TOÁN</small><h2>{invoice.code}</h2></div>
       <span className="tag available">Đã thanh toán</span></div>
     <p>Bàn {invoice.table_number} · {dateTime(invoice.paid_at)}</p>
     <p>{({CASH:'Tiền mặt',QR:'Chuyển khoản QR',CARD:'Thẻ'} as Record<string,string>)[invoice.payment_method]}</p>
+    {invoice.voucher_code && <p className="invoice-voucher">Mã giảm giá: {invoice.voucher_code}</p>}
     <Bill data={invoice}/>
-    {invoice.cash_received!==null && <p>Tiền khách đưa: {currency(invoice.cash_received)} · Tiền thối lại: {currency(BigInt(invoice.cash_received)-BigInt(invoice.total_amount))}</p>}
+    {invoice.cash_received!==null && <p className="invoice-cash">Tiền khách đưa: {currency(invoice.cash_received)} · Tiền thối lại: {currency(BigInt(invoice.cash_received)-BigInt(invoice.total_amount))}</p>}
     <button type="button" className="no-print" onClick={()=>window.print()}>In hóa đơn</button>
   </section>;
 }

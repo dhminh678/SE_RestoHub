@@ -512,13 +512,49 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
   .login-description { font-size: 13px; }
   .login-footer { font-size: 9px; }
 }
+@page invoice {
+  margin: 4mm;
+}
+
 @media print {
   body { background: white; }
   .app-shell, .workspace, .workspace > main { display: block !important; min-height: 0; margin: 0; padding: 0 !important; border: 0; }
   .topbar, .workspace-sidebar, nav, .workspace main > .notice, .no-print { display: none !important; }
-  .pos-layout { display: block !important; }
+  .pos-layout:not([hidden]) { display: block !important; }
   .pos-table-panel, .pos-detail > :not(.printable) { display: none !important; }
-  .printable { border: 0; box-shadow: none; }
+  .invoice-receipt {
+    page: invoice;
+    width: 100%;
+    max-width: 72mm;
+    min-height: 0 !important;
+    margin: 0 auto;
+    padding: 0 !important;
+    border: 0;
+    box-shadow: none;
+    background: white;
+    color: black;
+    font-size: 9pt;
+    line-height: 1.35;
+    --line: #888;
+  }
+  .invoice-receipt-header, .invoice-receipt tr,
+  .invoice-receipt .totals, .invoice-cash { break-inside: avoid; }
+  .invoice-receipt .panel-heading { padding: 0; }
+  .invoice-receipt h2 { font-size: 11pt; overflow-wrap: anywhere; }
+  .invoice-receipt .invoice-voucher { overflow-wrap: anywhere; }
+  .invoice-receipt p, .invoice-receipt h2 { margin-bottom: 1mm; }
+  .invoice-receipt .table-scroll { overflow: visible; }
+  .invoice-receipt th, .invoice-receipt td {
+    padding: 1mm .6mm;
+    color: inherit;
+    white-space: normal;
+    vertical-align: top;
+  }
+  .invoice-receipt td:first-child, .invoice-receipt .totals dd { overflow-wrap: anywhere; }
+  .invoice-receipt th:not(:first-child), .invoice-receipt td:not(:first-child),
+  .invoice-receipt .totals dd { text-align: right; }
+  .invoice-receipt .bill-summary { display: block; padding: 0; }
+  .invoice-receipt .totals { min-width: 0; max-width: none; width: 100%; }
 }
 
 /* Keep the KDS controls in the same header/toolbar hierarchy as the prototype. */
