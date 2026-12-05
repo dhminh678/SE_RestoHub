@@ -168,7 +168,10 @@ test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, ti�
 
   const exportFile = (token: string | undefined, query: string) =>
     fetch(`${base}/api/reports/export?${query}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      headers: {
+        Connection: 'close',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
     });
 
   // Phân quyền & validate tham số
