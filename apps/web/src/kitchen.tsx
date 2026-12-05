@@ -36,8 +36,10 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
   useEffect(() => {
     const orderId = alerts.pendingScrollOrderId;
     if (!orderId) return;
-    const card = [...(boardRef.current?.querySelectorAll<HTMLElement>('.kitchen-item') ?? [])]
-      .find((element) => element.dataset.orderId === orderId);
+    const queuedCards = [...(boardRef.current?.querySelectorAll<HTMLElement>('.kds-column.queued .kitchen-item') ?? [])];
+    const allCards = [...(boardRef.current?.querySelectorAll<HTMLElement>('.kitchen-item') ?? [])];
+    const card = queuedCards.find((element) => element.dataset.orderId === orderId)
+      ?? allCards.find((element) => element.dataset.orderId === orderId);
     if (card) {
       card.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
       alerts.clearPendingScroll();

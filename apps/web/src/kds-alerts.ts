@@ -148,15 +148,22 @@ export function useKdsAlerts(): KdsAlertController {
       return;
     }
 
-    const newlyArrivedQueuedIds: string[] = [];
+    const groupedByOrder = new Map<string, OrderItem[]>();
     for (const item of items) {
-      if (!knownOrderIdsRef.current.has(item.order_id)) {
-        knownOrderIdsRef.current.add(item.order_id);
-        if (item.status === 'QUEUED' && !alertedOrderIdsRef.current.has(item.order_id)) {
-          newlyArrivedQueuedIds.push(item.order_id);
-        } else {
-          alertedOrderIdsRef.current.add(item.order_id);
-        }
+      const group = groupedByOrder.get(item.order_id);
+      if (group) group.push(item);
+      else groupedByOrder.set(item.order_id, [item]);
+    }
+
+    const newlyArrivedQueuedIds: string[] = [];
+    for (const [orderId, orderItems] of groupedByOrder) {
+      if (knownOrderIdsRef.current.has(orderId)) continue;
+      knownOrderIdsRef.current.add(orderId);
+      const hasQueuedItem = orderItems.some((item) => item.status === 'QUEUED');
+      if (hasQueuedItem && !alertedOrderIdsRef.current.has(orderId)) {
+        newlyArrivedQueuedIds.push(orderId);
+      } else {
+        alertedOrderIdsRef.current.add(orderId);
       }
     }
 

@@ -260,3 +260,76 @@ test('KDS UI · FIFO, bộ đếm chờ, âm báo tối đa 1 lần/đơn, tự 
   );
   await ui.unmount();
 });
+
+test('KDS UI · reconnect với đơn nhiều món có món đầu COOKING và món sau QUEUED vẫn phát âm báo', async (t) => {
+  const ui = await setupWebTest(t);
+  const f = await seedRestaurant(ui.api);
+  const waiter = f.sessions.waiter.token;
+  const chef = f.sessions.chef.token;
+
+  const spies = installAudioAndScrollSpies(ui.window);
+  t.after(() => spies.restore());
+
+  await ui.mount(f.sessions.chef);
+  await ui.waitFor(
+    () => ui.container.querySelectorAll('.kitchen-item').length === 4
+      && ui.container.querySelector('.connection.online') !== null,
+  );
+  await ui.click('Bật âm báo');
+  assert.equal(ui.button('Đang bật âm báo').getAttribute('aria-pressed'), 'true');
+  assert.equal(spies.getOscillatorCalls(), 0);
+
+  // Ngắt kết nối Socket.IO của thiết bị KDS hiện tại
+  const chefSockets = [...ui.io.sockets.sockets.values()].filter(
+    (socket) => socket.data.actor?.role_code === 'CHEF',
+  );
+  assert.ok(chefSockets.length >= 1);
+  for (const socket of chefSockets) {
+    socket.conn.close();
+  }
+  await ui.waitFor(() => ui.container.querySelector('.connection')?.classList.contains('online') === false);
+
+  // Trong lúc KDS mất mạng: gửi đơn gồm 2 món, thiết bị Bếp khác bắt đầu nấu món đầu (COOKING), món 2 vẫn QUEUED
+  let mixedOrder!: { id: string; items: { id: string; version: number }[] };
+  await ui.act(async () => {
+    mixedOrder = await ui.api(`/visits/${f.visits[2].id}/orders`, 201, waiter, {
+      request_id: randomUUID(),
+      send: true,
+      items: [
+        { menu_item_id: f.dish.id, quantity: 1, note: 'Món 1 đang nấu' },
+        { menu_item_id: f.drink.id, quantity: 1, note: 'Món 2 còn chờ' },
+      ],
+    });
+    await ui.api(
+      `/order-items/${mixedOrder.items[0].id}`,
+      200,
+      chef,
+      { version: mixedOrder.items[0].version, action: 'start' },
+      'PATCH',
+    );
+  });
+
+  // Xác nhận API trả về món COOKING đứng trước món QUEUED của cùng một đơn
+  const queueSnapshot = await ui.api<any[]>('/kitchen/queue', 200, chef);
+  const mixedItems = queueSnapshot.filter((item) => item.order_id === mixedOrder.id);
+  assert.equal(mixedItems.length, 2);
+  assert.equal(mixedItems[0].status, 'COOKING');
+  assert.equal(mixedItems[1].status, 'QUEUED');
+
+  // Reconnect thành công -> KDS tải lại hàng đợi và vẫn phát âm báo đúng 1 lần + tự cuộn
+  await ui.waitFor(
+    () => ui.container.querySelector('.connection.online') !== null
+      && ui.container.textContent?.includes('Món 1 đang nấu') === true
+      && ui.container.textContent?.includes('Món 2 còn chờ') === true,
+  );
+  assert.match(ui.container.querySelector('.kds-column.cooking')!.textContent!, /Món 1 đang nấu/);
+  assert.match(ui.container.querySelector('.kds-column.queued')!.textContent!, /Món 2 còn chờ/);
+  assert.equal(spies.getOscillatorCalls(), 1);
+  assert.ok(spies.scrolledOrderIds.includes(mixedOrder.id));
+
+  // Làm mới lại không phát âm lặp
+  await ui.click('Làm mới');
+  await ui.waitFor(() => ui.container.textContent?.includes('Món 2 còn chờ') === true);
+  assert.equal(spies.getOscillatorCalls(), 1);
+  await ui.unmount();
+});
