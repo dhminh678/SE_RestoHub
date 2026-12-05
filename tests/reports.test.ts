@@ -385,6 +385,13 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   const container = win.document.getElementById('root')!;
   const root = createRoot(container);
   const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
+  const waitFor = async (ready: () => boolean) => {
+    const deadline = Date.now() + 2000;
+    while (!ready()) {
+      if (Date.now() > deadline) throw new Error('Timed out waiting for Reports UI update');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
 
   t.after(async () => {
     root.unmount();
@@ -402,7 +409,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   });
 
   root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
-  await flush();
+  await waitFor(() => container.querySelectorAll('.peak-chart .peak-col').length === 24 && container.querySelectorAll('table').length > 0);
 
   const assertChartAndTableMatch = (expected: Record<number, number>) => {
     const cols = Array.from(container.querySelectorAll('.peak-chart .peak-col'));
@@ -434,7 +441,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   const form = fromInput.closest('form');
   assert.ok(form);
   form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
-  await flush();
+  await waitFor(() => container.querySelectorAll('.peak-chart .peak-col')[9]?.querySelector('.peak-count')?.textContent?.trim() === '4');
 
   assertChartAndTableMatch({ 9: 4, 19: 7 });
 });
