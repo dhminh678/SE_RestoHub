@@ -1,3 +1,4 @@
+
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { setupTestApp } from './support.js';
@@ -174,4 +175,169 @@ test('Tables · nhận khách theo phiếu đặt bàn và điều kiện dọn 
   await api(`/tables/${table.id}/cleaned`, 204, waiterToken, {});
   const after = await api('/tables', 200, waiterToken);
   assert.equal(after[0].status, 'AVAILABLE');
+});
+
+test('Tables · trả bàn khi khách chưa sử dụng dịch vụ và không đóng lượt mới khi retry', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+
+  const table = await api('/tables', 201, managerToken, {
+    table_number: 'B04',
+    capacity: 4,
+  });
+
+  const visit = await api(`/tables/${table.id}/visits`, 201, waiterToken, {
+    guest_count: 2,
+  });
+
+  await api(`/tables/${table.id}/release`, 204, waiterToken, {
+    visit_id: visit.id,
+    reason: 'Khách chưa sử dụng dịch vụ',
+  });
+
+  const closedVisit = await db.query(
+    'SELECT * FROM table_visits WHERE id = $1',
+    [visit.id],
+  );
+
+  assert.ok(closedVisit.rows[0].closed_at);
+  assert.ok(closedVisit.rows[0].closed_by);
+  assert.equal(closedVisit.rows[0].close_reason, 'Khách chưa sử dụng dịch vụ');
+
+  const tables = await api('/tables', 200, waiterToken);
+  assert.equal(tables.find((row: { id: string }) => row.id === table.id).status, 'AVAILABLE');
+
+  // Tạo lượt mới rồi gửi lại yêu cầu trả bàn của lượt cũ.
+  await api(`/tables/${table.id}/visits`, 201, waiterToken, {
+    guest_count: 2,
+  });
+
+  await api(`/tables/${table.id}/release`, 204, waiterToken, {
+    visit_id: visit.id,
+  });
+
+  const activeVisits = await db.query(
+    'SELECT id FROM table_visits WHERE table_id = $1 AND closed_at IS NULL',
+    [table.id],
+  );
+
+  assert.equal(activeVisits.rows.length, 1);
+});
+
+test('Tables · trả bàn yêu cầu xác nhận bỏ món nháp đã lưu', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+
+  const table = await api('/tables', 201, managerToken, {
+    table_number: 'B05',
+    capacity: 4,
+  });
+  const visit = await api(`/tables/${table.id}/visits`, 201, waiterToken, {
+    guest_count: 2,
+  });
+
+  const category = await api('/menu-categories', 201, managerToken, {
+    name: 'Món nháp',
+  });
+  const item = await api('/menu-items', 201, managerToken, {
+    code: 'MN01',
+    name: 'Món thử',
+    category_id: category.id,
+    sale_price: '25000',
+  });
+
+  await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: crypto.randomUUID(),
+    send: false,
+    items: [{ menu_item_id: item.id, quantity: 1 }],
+  });
+
+  // Không xác nhận bỏ món nháp -> từ chối trả bàn.
+  await api(`/tables/${table.id}/release`, 409, waiterToken, {
+    visit_id: visit.id,
+  });
+
+  const stillOpen = await db.query(
+    'SELECT closed_at FROM table_visits WHERE id = $1',
+    [visit.id],
+  );
+  assert.equal(stillOpen.rows[0].closed_at, null);
+
+  // Xác nhận bỏ món nháp -> trả bàn thành công.
+  await api(`/tables/${table.id}/release`, 204, waiterToken, {
+    visit_id: visit.id,
+    discard_drafts: true,
+  });
+
+  const cancelledItem = await db.query(
+    `SELECT i.status
+     FROM order_items i
+     JOIN orders o ON o.id = i.order_id
+     WHERE o.visit_id = $1`,
+    [visit.id],
+  );
+
+  assert.equal(cancelledItem.rows.length, 1);
+  assert.equal(cancelledItem.rows[0].status, 'CANCELLED');
+});
+
+test('Tables · không cho trả bàn khi còn món đã gửi chưa hủy hợp lệ', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+
+  const table = await api('/tables', 201, managerToken, {
+    table_number: 'B06',
+    capacity: 4,
+  });
+  const visit = await api(`/tables/${table.id}/visits`, 201, waiterToken, {
+    guest_count: 2,
+  });
+
+  const category = await api('/menu-categories', 201, managerToken, {
+    name: 'Món đã gửi',
+  });
+  const item = await api('/menu-items', 201, managerToken, {
+    code: 'MS01',
+    name: 'Món đã gửi bếp',
+    category_id: category.id,
+    sale_price: '30000',
+  });
+
+  const order = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: crypto.randomUUID(),
+    send: true,
+    items: [{ menu_item_id: item.id, quantity: 1 }],
+  });
+
+  // Món đã gửi bếp chưa hủy hợp lệ -> từ chối trả bàn.
+  await api(`/tables/${table.id}/release`, 409, waiterToken, {
+    visit_id: visit.id,
+  });
+
+  const stillOpen = await db.query(
+    'SELECT closed_at FROM table_visits WHERE id = $1',
+    [visit.id],
+  );
+  assert.equal(stillOpen.rows[0].closed_at, null);
+
+  // Hủy món với xác nhận của bếp -> có thể trả bàn.
+  await api(`/order-items/${order.items[0].id}`, 200, waiterToken, {
+    version: order.items[0].version,
+    action: 'cancel',
+    kitchen_approved: true,
+  }, 'PATCH');
+
+  await api(`/tables/${table.id}/release`, 204, waiterToken, {
+    visit_id: visit.id,
+  });
+
+  const closedVisit = await db.query(
+    'SELECT closed_at FROM table_visits WHERE id = $1',
+    [visit.id],
+  );
+  assert.ok(closedVisit.rows[0].closed_at);
 });

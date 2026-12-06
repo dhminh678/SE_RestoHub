@@ -133,6 +133,91 @@ export function tableRoutes(db: Database, publish: Publish) {
     publish('TABLE_UPDATED_EVENT', { id: tableId });
     res.status(201).json(result);
   });
+
+  router.post('/tables/:id/release', front, async (req, res) => {
+    const tableId = id.parse(req.params.id);
+    const b = z.object({
+      visit_id: id,
+      discard_drafts: z.boolean().default(false),
+      reason: text(200).default('Khách chưa sử dụng dịch vụ'),
+    }).parse(req.body);
+
+    const released = await db.transaction(async (tx) => {
+      // Khóa bàn trước, sau đó khóa lượt phục vụ.
+      const table = await lockTable(tx, tableId);
+      const visit = await lockVisit(tx, b.visit_id);
+
+      if (visit.table_id !== tableId) {
+        throw new HttpError(409, 'Lượt phục vụ không thuộc bàn này');
+      }
+
+      // Retry một yêu cầu trả bàn cũ không được tác động lượt mới.
+      if (visit.closed_at) return false;
+
+      if (table.status !== 'OCCUPIED') {
+        throw new HttpError(409, 'Bàn không ở trạng thái đang phục vụ');
+      }
+
+      const { rows } = await tx.query<{ status: string; total: number }>(`
+        SELECT i.status, COUNT(*)::int AS total
+        FROM orders o
+        JOIN order_items i ON i.order_id = o.id
+        WHERE o.visit_id = $1
+        GROUP BY i.status
+      `, [b.visit_id]);
+
+      const drafts = rows.find((row) => row.status === 'DRAFT')?.total ?? 0;
+      const activeItems = rows.filter(
+        (row) => !['DRAFT', 'CANCELLED'].includes(row.status),
+      );
+
+      if (activeItems.length) {
+        throw new HttpError(
+          409,
+          'Không thể trả bàn vì vẫn còn món chưa được hủy hợp lệ',
+        );
+      }
+
+      if (drafts > 0 && !b.discard_drafts) {
+        throw new HttpError(
+          409,
+          `Còn ${drafts} món nháp. Vui lòng xác nhận bỏ món nháp trước khi trả bàn`,
+        );
+      }
+
+      if (drafts > 0) {
+        await tx.query(`
+          UPDATE order_items i
+          SET status = 'CANCELLED', version = version + 1, updated_at = now()
+          FROM orders o
+          WHERE i.order_id = o.id
+            AND o.visit_id = $1
+            AND i.status = 'DRAFT'
+        `, [b.visit_id]);
+      }
+
+      await tx.query(`
+        UPDATE table_visits
+        SET closed_at = now(), closed_by = $2, close_reason = $3
+        WHERE id = $1 AND closed_at IS NULL
+      `, [b.visit_id, req.actor.id, b.reason]);
+
+      await tx.query(`
+        UPDATE dining_tables
+        SET status = 'AVAILABLE'
+        WHERE id = $1
+      `, [tableId]);
+
+      return true;
+    });
+
+    if (released) {
+      publish('TABLE_UPDATED_EVENT', { id: tableId });
+    }
+
+    res.sendStatus(204);
+  });
+
   router.post('/tables/:id/cleaned', front, async (req,res) => {
     const tableId = id.parse(req.params.id);
     await db.transaction(async (tx) => {
