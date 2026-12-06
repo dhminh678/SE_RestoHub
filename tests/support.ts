@@ -11,13 +11,15 @@ import { io as socketClient, type Socket } from 'socket.io-client';
 import { createApp } from '../apps/api/src/app.js';
 import { createDatabase, type Connection, type Database } from '../apps/api/src/db.js';
 import type { MenuImageStore } from '../apps/api/src/menu-upload.js';
-
+const migrationSql = Promise.all([
+  readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8'),
+  readFile(new URL('../db/migrations/002_release_table.sql', import.meta.url), 'utf8'),
+]);
 export const TEST_PASSWORD = 'test-account-local-only';
 const passwordHash = bcrypt.hash(TEST_PASSWORD, 10);
-const migrationSql = readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8');
 
 async function createTestDatabase(): Promise<{ db: Database; close: () => Promise<void> }> {
-  const sql = await migrationSql;
+  const migrations = await migrationSql;
   if (process.env.TEST_DATABASE_URL) {
     const schema = `test_${randomUUID().replaceAll('-', '')}`;
     const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -29,7 +31,9 @@ async function createTestDatabase(): Promise<{ db: Database; close: () => Promis
     const prev = url.searchParams.get('options');
     url.searchParams.set('options', [prev, `-c search_path=${schema},public`].filter(Boolean).join(' '));
     const database = createDatabase(url.toString());
-    await database.query(sql.replace(/^CREATE EXTENSION IF NOT EXISTS btree_gist;\s*/m, ''));
+    for (const sql of migrations) {
+      await database.query(sql.replace(/^CREATE EXTENSION IF NOT EXISTS btree_gist;\s*/m, ''));
+    }
 
     return {
       db: database,
@@ -54,7 +58,9 @@ async function createTestDatabase(): Promise<{ db: Database; close: () => Promis
     query: adapter(pglite),
     transaction: (run) => pglite.transaction((tx) => run({ query: adapter(tx) })),
   };
-  await pglite.exec(sql);
+  for (const sql of migrations) {
+    await pglite.exec(sql);
+  }
   return { db, close: () => pglite.close() };
 }
 
