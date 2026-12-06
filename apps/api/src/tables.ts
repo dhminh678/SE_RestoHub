@@ -5,6 +5,11 @@ import type { Publish } from './catalog.js';
 import type { Connection, Database } from './db.js';
 import { count, HttpError, id, note, requireRow, text, timestamp } from './http.js';
 
+const vietnamCalendar = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+const vietnamDay = (value: string) => vietnamCalendar.format(new Date(value));
+
 export async function lockTable(tx: Connection, tableId: string) {
   return requireRow((await tx.query('SELECT * FROM dining_tables WHERE id=$1 FOR UPDATE', [tableId])).rows[0], 'Không tìm thấy bàn');
 }
@@ -64,6 +69,9 @@ export function tableRoutes(db: Database, publish: Publish) {
   async function validateReservation(tx: Connection, b: z.infer<typeof reservation>) {
     const row = await lockTable(tx, b.table_id);
     if (b.guest_count > row.capacity) throw new HttpError(409, `Bàn chỉ có ${row.capacity} chỗ`);
+    if (vietnamDay(b.starts_at) !== vietnamDay(b.ends_at)) {
+      throw new HttpError(400, 'Lịch đặt bàn phải bắt đầu và kết thúc trong cùng ngày Việt Nam');
+    }
     if (Date.parse(b.starts_at) <= Date.now() || Date.parse(b.ends_at) <= Date.parse(b.starts_at)) {
       throw new HttpError(400, 'Khoảng thời gian đặt bàn không hợp lệ');
     }

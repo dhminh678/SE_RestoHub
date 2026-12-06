@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { currency, request, uploadMenuImage, useData } from './api';
+import { calendarDate, parseDate } from './date-time';
 import { Icon, type IconName } from './icons';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
@@ -153,9 +154,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
 
 const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400_000).toISOString().slice(0,10);
 // Report periods are calendar dates, not instants to shift into a local timezone.
-const reportDate=(value:string)=>new Intl.DateTimeFormat('vi-VN',{
-  day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC',
-}).format(new Date(value));
+const reportDate=calendarDate;
 
 function RevenueChart({series}: {series:Report['series']}) {
   if (!series.length) return <p className="empty">Chưa phát sinh doanh thu trong kỳ đã chọn.</p>;
@@ -164,6 +163,7 @@ function RevenueChart({series}: {series:Report['series']}) {
     x:40+index*640/Math.max(1,series.length-1),y:200-Number(item.revenue)*165/max,item,
   }));
   const line=points.map((point)=>`${point.x},${point.y}`).join(' ');
+  const compactLabels=new Set([0,Math.round((points.length-1)/2),points.length-1]);
   return <div className="revenue-chart"><svg viewBox="0 0 720 240" role="img" aria-label="Biểu đồ doanh thu theo kỳ đã chọn">
     <defs><linearGradient id="revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity=".2"/><stop offset="100%" stopColor="#2563eb" stopOpacity="0"/></linearGradient></defs>
     {[0,1,2,3].map((step)=><g key={step}><line x1="40" x2="680" y1={200-step*55} y2={200-step*55} className="chart-grid"/>
@@ -172,16 +172,22 @@ function RevenueChart({series}: {series:Report['series']}) {
     <polyline points={line} className="chart-line"/>
     {points.map(({x,y,item},index)=><g key={item.period}>
       <circle cx={x} cy={y} r={4} className="chart-dot"><title>{reportDate(item.period)} · {currency(item.revenue)}</title></circle>
-      {(index===0 || index===points.length-1 || (points.length<=8)) && <text x={x} y="225" textAnchor="middle">{new Intl.DateTimeFormat('vi-VN',{
-        day:'2-digit',month:'2-digit',timeZone:'UTC',
-      }).format(new Date(item.period))}</text>}
+      {(index===0 || index===points.length-1 || (points.length<=8)) && <text className={`chart-date-label${compactLabels.has(index) ? ' chart-date-compact' : ''}`}
+        x={x} y="225" textAnchor={index===0 ? 'start' : index===points.length-1 ? 'end' : 'middle'}>{reportDate(item.period)}</text>}
     </g>)}
   </svg></div>;
 }
 
 export function Reports({refresh,reload}:ScreenProps) {
   const [filter,setFilter]=useState({from:vietnamDate(0),to:vietnamDate(1),group:'day'});
-  const [draft,setDraft]=useState(filter);
+  const [draft,setDraft]=useState({...filter,from:calendarDate(filter.from),to:calendarDate(filter.to)});
+  const [dateError,setDateError]=useState('');
+  const normalizeDateFilter=(field:'from'|'to',value:string)=>{
+    try {
+      const normalized=calendarDate(parseDate(value));
+      setDraft((current)=>({...current,[field]:normalized}));
+    } catch { /* Keep invalid or incomplete input available for correction. */ }
+  };
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({from:filter.from,to:filter.to})}`,refresh);
   const report=data?.value;
@@ -210,20 +216,23 @@ export function Reports({refresh,reload}:ScreenProps) {
       <form className="fields" onSubmit={(e)=>{
         e.preventDefault();
         const submitted=formValues(e.currentTarget);
-        const next={
-          from:submitted.from || draft.from,
-          to:submitted.to || draft.to,
-          group:submitted.group || draft.group,
-        };
-        setDraft(next);
-        setFilter(next);
+        try {
+          const next={
+            from:parseDate(submitted.from),
+            to:parseDate(submitted.to),
+            group:submitted.group || draft.group,
+          };
+          setDraft({...next,from:calendarDate(next.from),to:calendarDate(next.to)});
+          setFilter(next);setDateError('');
+        } catch (error) {setDateError(error instanceof Error ? error.message : 'Ngày không hợp lệ');}
       }}>
-        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})}/></Field>
-        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})}/></Field>
+        <Field label="Từ ngày"><input type="text" inputMode="text" placeholder="dd/mm/yyyy" maxLength={10} name="from" value={draft.from} required onChange={(e)=>setDraft({...draft,from:e.target.value})} onBlur={(e)=>normalizeDateFilter('from',e.target.value)}/></Field>
+        <Field label="Đến trước ngày"><input type="text" inputMode="text" placeholder="dd/mm/yyyy" maxLength={10} name="to" value={draft.to} required onChange={(e)=>setDraft({...draft,to:e.target.value})} onBlur={(e)=>normalizeDateFilter('to',e.target.value)}/></Field>
         <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft({...draft,group:e.target.value})}>
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
       </form>
+      <Feedback error={dateError}/>
     </Panel></details></HeaderActions>
     <DataState source={data} retry={reload}/>
     {peakHoursData?.error && <Feedback error={peakHoursData.error}/>}
@@ -261,7 +270,7 @@ export function Reports({refresh,reload}:ScreenProps) {
               <div className="peak-track">
                 <div className="peak-bar" style={{ height: `${heightPct}%` }} />
               </div>
-              <span className="peak-hour">{hh}h</span>
+              <span className="peak-hour">{hh}:00</span>
             </div>
           );
         })}

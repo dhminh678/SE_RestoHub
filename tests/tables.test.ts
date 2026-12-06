@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { nearReservationWindow } from './reservation-fixtures.js';
 import { setupTestApp } from './support.js';
 
 test('Tables · tạo/sửa bàn và bảo vệ sức chứa theo lịch đặt hoặc lượt đang phục vụ', async (t) => {
@@ -16,14 +17,14 @@ test('Tables · tạo/sửa bàn và bảo vệ sức chứa theo lịch đặt 
   await api('/tables', 409, managerToken, { table_number: 'B01', capacity: 4 });
 
   // Tạo lịch đặt bàn 4 khách -> không cho giảm sức chứa xuống 2
-  const now = Date.now();
+  const window = nearReservationWindow();
   const booking = await api('/reservations', 201, waiterToken, {
     table_id: b01.id,
     guest_name: 'Anh Minh',
     guest_phone: '0901234567',
     guest_count: 4,
-    starts_at: new Date(now + 15 * 60_000).toISOString(),
-    ends_at: new Date(now + 90 * 60_000).toISOString(),
+    starts_at: window.start,
+    ends_at: window.end,
   });
   await api(`/tables/${b01.id}`, 409, managerToken, { capacity: 2 }, 'PATCH');
 
@@ -47,8 +48,9 @@ test('Tables · đặt bàn: chặn trùng giờ, cho phép giờ liền kề v�
   await api('/reservations', 403, cashierToken);
 
   const now = Date.now();
-  const start = new Date(now + 20 * 60_000).toISOString();
-  const end = new Date(now + 2 * 3_600_000).toISOString();
+  const window = nearReservationWindow();
+  const start = window.start;
+  const end = window.end;
 
   // Quá sức chứa hoặc giờ quá khứ bị từ chối
   await api('/reservations', 409, waiterToken, {
@@ -88,8 +90,8 @@ test('Tables · đặt bàn: chặn trùng giờ, cho phép giờ liền kề v�
     guest_name: 'Trùng giờ',
     guest_phone: '0909999999',
     guest_count: 2,
-    starts_at: new Date(now + 60 * 60_000).toISOString(),
-    ends_at: new Date(now + 3 * 3_600_000).toISOString(),
+    starts_at: window.overlap,
+    ends_at: window.adjacentEnd,
   });
   await api('/reservations', 201, waiterToken, {
     table_id: table.id,
@@ -97,7 +99,7 @@ test('Tables · đặt bàn: chặn trùng giờ, cho phép giờ liền kề v�
     guest_phone: '0908888888',
     guest_count: 2,
     starts_at: end,
-    ends_at: new Date(now + 3 * 3_600_000).toISOString(),
+    ends_at: window.adjacentEnd,
   });
 
   // Sửa và hủy lịch đầu tiên -> không thể sửa lịch đã hủy, nhưng có thể đặt lại khung giờ đó
@@ -128,14 +130,14 @@ test('Tables · nhận khách theo phiếu đặt bàn và điều kiện dọn 
   const waiterToken = await login('waiter');
 
   const table = await api('/tables', 201, managerToken, { table_number: 'B03', capacity: 4 });
-  const now = Date.now();
+  const window = nearReservationWindow();
   const nearBooking = await api('/reservations', 201, waiterToken, {
     table_id: table.id,
     guest_name: 'Khách hẹn gần',
     guest_phone: '0901234567',
     guest_count: 2,
-    starts_at: new Date(now + 10 * 60_000).toISOString(),
-    ends_at: new Date(now + 2 * 3_600_000).toISOString(),
+    starts_at: window.start,
+    ends_at: window.end,
   });
 
   // Đang giữ chỗ trong 30 phút -> bắt buộc truyền đúng reservation_id

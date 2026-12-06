@@ -1,3 +1,4 @@
+import { nearReservationWindow } from './reservation-fixtures.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -22,12 +23,12 @@ test('RestoHub · đặt bàn, gọi món, KDS, hóa đơn, kho và phân quyề
   const cashier=await login('cashier');
   await api('/employees',403,waiter);
 
-  const now=Date.now();
+  const window=nearReservationWindow();
   const booking={table_id:'1',guest_name:'Khách thử',guest_phone:'0900000000',guest_count:2,
-    starts_at:new Date(now+20*60_000).toISOString(),ends_at:new Date(now+2*3_600_000).toISOString()};
+    starts_at:window.start,ends_at:window.end};
   const first=await api('/reservations',201,waiter,booking);
   await api('/reservations',409,waiter,booking);
-  await api('/reservations',201,waiter,{...booking,starts_at:booking.ends_at,ends_at:new Date(now+3*3_600_000).toISOString()});
+  await api('/reservations',201,waiter,{...booking,starts_at:booking.ends_at,ends_at:window.adjacentEnd});
   await api('/tables/1/visits',409,waiter,{guest_count:2});
   const visit=await api('/tables/1/visits',201,waiter,{guest_count:2,reservation_id:first.id});
 

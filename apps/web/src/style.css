@@ -65,6 +65,8 @@ label > span { font-size: 12px; font-weight: 600; }
 .actions, .section-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .section-title { justify-content: space-between; margin-bottom: 14px; }
 .section-title h3 { margin: 0; }
+.booking-time { display: block; white-space: nowrap; }
+.booking-time .legacy-booking { white-space: normal; color: #92400e; }
 .fields { display: flex; flex-wrap: wrap; align-items: end; gap: 14px; margin: 16px 0; }
 .fields > label:not(.check) { flex: 1 1 160px; }
 .menu-preview { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
@@ -165,7 +167,7 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 .reports-grid .filter-chips { gap: 0; padding: 3px; background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; }
 .reports-grid .filter-chip { min-height: 28px; padding: 5px 13px; border: 0; background: transparent; border-radius: 5px; font-size: 10px; }
 .reports-grid .filter-chip[aria-pressed=true] { background: white; color: var(--brand); box-shadow: 0 1px 4px #0f172a1c; }
-.revenue-chart { min-height: 260px; display: flex; align-items: center; }
+.revenue-chart { container-type: inline-size; min-height: 260px; display: flex; align-items: center; }
 .revenue-chart svg { width: 100%; overflow: visible; }
 .chart-grid { stroke: #e6edf7; stroke-width: 1; }
 .chart-area { fill: url(#revenue-fill); }
@@ -585,4 +587,9 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
   .app-chef .topbar { flex-wrap: wrap; height: auto; min-height: 64px; padding: 8px 12px; gap: 6px; }
   .app-chef .workspace-header-slot { order: 3; flex: 1 0 100%; flex-wrap: wrap; justify-content: flex-start; }
   .kds-stock-popover { position: fixed; top: 108px; left: 12px; right: 12px; width: auto; }
+}
+
+@container (max-width: 520px) {
+  .revenue-chart .chart-date-label { font-size: 24px; }
+  .revenue-chart .chart-date-label:not(.chart-date-compact) { display: none; }
 }
