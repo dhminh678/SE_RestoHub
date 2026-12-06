@@ -37,13 +37,19 @@ export async function createOrder(db: Database, visitId: string, actorId: string
       }
       return { order: old, created: false };
     }
+    const menuIds = [...new Set(b.items.map((line) => line.menu_item_id))].sort((a, c) =>
+      BigInt(a) < BigInt(c) ? -1 : BigInt(a) > BigInt(c) ? 1 : 0,
+    );
+    const menus = await orders.lockMenuItemsForShare(tx, menuIds);
+    for (const menuId of menuIds) {
+      const menu = menus.get(menuId);
+      if (!menu || !menu.is_available) throw new HttpError(409, 'Có món không còn phục vụ');
+    }
     const visit = await lockVisit(tx,visitId);
     if (visit.closed_at) throw new HttpError(409, 'Lượt đã thanh toán');
     const order = await orders.insertOrder(tx,makeCode('ORD'),b.request_id,requestHash,visitId,actorId);
     for (const line of b.items) {
-      const menu = await orders.findAvailableMenuItem(tx,line.menu_item_id);
-      if (!menu) throw new HttpError(409, 'Có món không còn phục vụ');
-      await orders.insertOrderItem(tx,order.id,menu,line.quantity,line.note);
+      await orders.insertOrderItem(tx,order.id,menus.get(line.menu_item_id)!,line.quantity,line.note);
     }
     return { order: b.send ? await queueOrder(tx,order.id) : order, created: true };
   });
@@ -52,6 +58,8 @@ export async function createOrder(db: Database, visitId: string, actorId: string
 export async function sendOrder(db: Database, orderId: string) {
   return db.transaction(async (tx) => {
     const order = await orders.getOrder(tx,orderId);
+    const draftMenuIds = await orders.listDraftMenuItemIds(tx,orderId);
+    if (draftMenuIds.length) await orders.lockMenuItemsForShare(tx,draftMenuIds);
     const visit = await lockVisit(tx,order.visit_id);
     const current = await orders.getOrder(tx,orderId);
     if (current.sent_at) return { order: current, sent: false };

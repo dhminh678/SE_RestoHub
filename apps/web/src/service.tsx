@@ -110,6 +110,9 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
   useEffect(()=>{onDraftChange?.(cart.length>0);},[cart.length,onDraftChange]);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
+  const unavailableDishIds = new Set((menu?.value ?? []).filter((item) => !item.is_available).map((item) => item.id));
+  const unavailableCartNames = [...new Set(cart.filter((line) => unavailableDishIds.has(line.menu_item_id)).map((line) => line.name))];
+  const hasUnavailableCartItems = unavailableCartNames.length > 0;
   function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
@@ -128,6 +131,7 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
         `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi'))).map((item)=><button
           type="button" key={item.id} className="order-menu-item" aria-label={`Thêm ${item.name}`} disabled={action.busy || !item.is_available}
           onClick={()=>{
+            if (!item.is_available) return;
             requestId.current=null;
             setCart((current)=>{
               const index=current.findIndex((line)=>line.menu_item_id===item.id && !line.note);
@@ -141,26 +145,39 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
       <section className="cart" aria-label="Phiếu gọi món">
         <div className="section-title"><h3>Phiếu gọi món</h3><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} phần</span></div>
         {!cart.length && <p className="empty">Chạm vào món để thêm vào phiếu.</p>}
-        {cart.map((line,index)=><div className="cart-line" key={index}>
-          <div className="section-title"><strong>{line.name}</strong><button type="button" className="secondary" disabled={action.busy}
+        {cart.map((line,index)=>{
+          const isUnavailable = unavailableDishIds.has(line.menu_item_id);
+          return <div className={isUnavailable ? 'cart-line unavailable' : 'cart-line'} key={index}>
+          <div className="section-title">
+            <span className="cart-line-title"><strong>{line.name}</strong>{isUnavailable && <span className="tag warning">Đã hết món</span>}</span>
+            <button type="button" className="secondary" disabled={action.busy}
             aria-label={`Bỏ ${line.name}`} onClick={()=>{requestId.current=null;setCart((current)=>current.filter((_,i)=>i!==index));}}>Bỏ</button></div>
           <div className="quantity-control"><button type="button" className="secondary" aria-label={`Giảm ${line.name}`}
             disabled={action.busy || line.quantity<=1} onClick={()=>{
               requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,quantity:item.quantity-1} : item));
             }}>−</button><output aria-label={`Số lượng ${line.name}`}>{line.quantity}</output>
-            <button type="button" className="secondary" aria-label={`Tăng ${line.name}`} disabled={action.busy} onClick={()=>{
+            <button type="button" className="secondary" aria-label={`Tăng ${line.name}`} disabled={action.busy || isUnavailable} onClick={()=>{
               requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,quantity:item.quantity+1} : item));
             }}>+</button></div>
           <Field label={`Ghi chú ${line.name}`}><input value={line.note} maxLength={1000} disabled={action.busy} placeholder="Ít cay, không hành…"
             onChange={(e)=>{requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,note:e.target.value} : item));}}/></Field>
-        </div>)}
+        </div>;})}
+        {hasUnavailableCartItems && <p className="notice error" role="alert">
+          Món trong phiếu đã hết: {unavailableCartNames.join(', ')}. Vui lòng bỏ món hết khỏi phiếu trước khi gửi bếp.
+        </p>}
         {cart.length>0 && <div className="cart-footer"><div><small>Tiền món dự kiến</small><strong>{currency(cart.reduce((sum,line)=>sum+
           BigInt(line.quantity)*BigInt(menu?.value?.find((item)=>item.id===line.menu_item_id)?.sale_price ?? line.price),0n))}</strong></div>
-          <button type="button" disabled={action.busy} onClick={()=>{
+          <button type="button" disabled={action.busy || hasUnavailableCartItems} onClick={()=>{
+            if (hasUnavailableCartItems) return;
             requestId.current ??= crypto.randomUUID();
             void action.run(async()=>{
-              await request(`/visits/${visitId}/orders`,{items:cart.map(({menu_item_id,quantity,note})=>({menu_item_id,quantity,note})),request_id:requestId.current,send:true});
-              requestId.current=null;setCart([]);
+              try {
+                await request(`/visits/${visitId}/orders`,{items:cart.map(({menu_item_id,quantity,note})=>({menu_item_id,quantity,note})),request_id:requestId.current,send:true});
+                requestId.current=null;setCart([]);
+              } catch (error) {
+                reload();
+                throw error;
+              }
             },'Đã gửi bếp');
           }}>{action.busy ? 'Đang gửi…' : 'Gửi bếp'}</button>
         </div>}
@@ -178,7 +195,8 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
     {edit.status!=='DRAFT' && <label className="check"><input name="approved" type="checkbox" required/> Bếp đã đồng ý</label>}
     <button disabled={action.busy}>Lưu món</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Đóng</button></form>}
     <Grid source={items} emptyMessage="Chưa có món trong lượt phục vụ." columns={['Món','SL','Đơn giá','Trạng thái','Thao tác']} rows={(items?.value ?? []).map((item) => [
-      <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),statusLabels[item.status],
+      <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),
+      <><span>{statusLabels[item.status]}</span>{item.status==='CANCELLED' && item.cancel_reason && <small className="cancel-reason">Lý do: {item.cancel_reason}</small>}</>,
       <div className="actions">
         {canServe && item.status==='DONE' && <button disabled={action.busy} onClick={() => void action.run(() => changeItem(item,{action:'served'}))}>Đã phục vụ</button>}
         {canEdit && !['CANCELLED','SERVED'].includes(item.status) && <>
