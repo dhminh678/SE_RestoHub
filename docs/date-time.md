@@ -14,7 +14,7 @@ Ví dụ nhập `03/12/2027`, `15:30`, `17:00`; danh sách hiển thị:
 15:30 – 17:00
 ```
 
-Ô nhập dùng văn bản với nhãn và hướng dẫn định dạng, để trình duyệt tiếng Anh không đổi cách nhập thành tháng/ngày hay AM/PM. Có thể nhập bằng bàn phím, dán dữ liệu; bàn phím văn bản trên điện thoại cho phép nhập `/` và `:`. Không phụ thuộc bộ chọn ngày giờ mặc định của hệ điều hành.
+Ô nhập dùng văn bản với nhãn và hướng dẫn định dạng, để trình duyệt tiếng Anh không đổi cách nhập thành tháng/ngày hay AM/PM. Chấp nhận ngày/tháng một hoặc hai chữ số, ví dụ `2/2/2027`, `2/02/2027`, `02/2/2027`; tự chuẩn hóa thành `02/02/2027` khi rời ô ngày đặt bàn hoặc sau khi lưu. Không hiển thị dòng hướng dẫn định dạng phía trên biểu mẫu đặt bàn. Có thể nhập bằng bàn phím, dán dữ liệu; bàn phím văn bản trên điện thoại cho phép nhập `/` và `:`. Không phụ thuộc bộ chọn ngày giờ mặc định của hệ điều hành.
 
 ## Dữ liệu gửi API và lưu trữ
 
@@ -35,7 +35,7 @@ Không cần migration hoặc biến môi trường mới. Không cập nhật h
 - Lịch trong cùng ngày hiển thị ngày một lần. Mở sửa chuyển đúng về một ngày và hai giờ Việt Nam.
 - Khi chỉ sửa ghi chú/thông tin khách, các mốc giờ không đổi giữ nguyên timestamp cũ, kể cả phần giây. Khôi phục timestamp gốc trước khi kiểm tra thứ tự thời gian; lịch cũ dài dưới một phút vẫn sửa được thông tin khách/ghi chú.
 - Lịch qua ngày hiển thị đầy đủ hai ngày, hai giờ và cảnh báo.
-- Mở sửa lịch qua ngày tiếp tục hiển thị khoảng gốc trong cảnh báo. Người dùng phải chủ động thay ngày hoặc giờ để điều chỉnh về một ngày hợp lệ; sửa ghi chú rồi lưu ngay bị chặn. So sánh giá trị cuối cùng của ngày và hai giờ với giá trị ban đầu: xóa rồi nhập lại, hoặc đổi rồi khôi phục đúng giá trị cũ, vẫn bị chặn. Không âm thầm thay ngày kết thúc.
+- Mở sửa lịch qua ngày tiếp tục hiển thị khoảng gốc trong cảnh báo. Người dùng phải chủ động thay ngày hoặc giờ để điều chỉnh về một ngày hợp lệ; sửa ghi chú rồi lưu ngay bị chặn. So sánh giá trị cuối cùng của ngày và hai giờ với giá trị ban đầu: xóa rồi nhập lại, đổi rồi khôi phục đúng giá trị cũ, hoặc nhập cùng ngày theo cách viết ngắn như `3/12/2027`, vẫn bị chặn. Không âm thầm thay ngày kết thúc.
 
 ## Kiểm thử tự động
 
@@ -50,7 +50,7 @@ npm test
 
 `tests/date-time.test.ts` kiểm tra:
 
-- Parse ngày/tháng đúng thứ tự, đủ số 0; ngày không tồn tại, năm nhuận, giờ 24h.
+- Parse ngày/tháng đúng thứ tự, chấp nhận một hoặc hai chữ số; hiển thị đủ số 0. Kiểm tra ngày không tồn tại, năm nhuận, giờ 24h.
 - Chuyển đổi và định dạng không đổi khi thiết bị dùng UTC, Los Angeles hoặc Tokyo.
 - API tạo/sửa lịch cùng ngày Việt Nam; chặn lịch qua ngày dù cùng ngày UTC; chấp nhận lịch cùng ngày Việt Nam dù khác ngày UTC.
 - Không ghi đè dữ liệu khi sửa thất bại; vẫn chặn trùng lịch và vượt sức chứa.
@@ -64,7 +64,7 @@ Các fixture đặt bàn được điều chỉnh để vẫn nằm trong cùng 
 
 - `npm run check`: đạt.
 - `npm run build`: đạt.
-- `npm test`: 69 kiểm thử đạt, 0 lỗi, chạy với PGlite.
+- `npm test`: 70 kiểm thử đạt, 0 lỗi, chạy với PGlite.
 - Kiểm tra giao diện bằng Playwright với Chromium headless `158.0.8127.0`, API thật và dữ liệu demo cục bộ:
 
 | Ngôn ngữ trình duyệt | Múi giờ thiết bị | Kích thước | Tạo, tải lại, mở sửa, chặn qua ngày |

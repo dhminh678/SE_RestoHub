@@ -20,10 +20,10 @@ export function timeOnly(value:string) {
 export const dateTime=(value:string)=>`${dateOnly(value)} ${timeOnly(value)}`;
 
 export function parseDate(value:string):string {
-  const match=/^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
-  if (!match) throw new Error('Nhập ngày theo dd/mm/yyyy, ví dụ 03/12/2027');
+  const match=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value.trim());
+  if (!match) throw new Error('Nhập ngày theo ngày/tháng/năm, ví dụ 2/2/2027');
   const [,day,month,year]=match;
-  const key=`${year}-${month}-${day}`;
+  const key=`${year}-${month.padStart(2,'0')}-${day.padStart(2,'0')}`;
   const date=new Date(`${key}T00:00:00Z`);
   if (Number(year)<1000 || Number.isNaN(date.getTime()) || date.toISOString().slice(0,10)!==key) {
     throw new Error('Ngày không tồn tại. Hãy kiểm tra ngày, tháng và năm nhuận');
@@ -46,8 +46,8 @@ export function reservationTimes(date:string,from:string,to:string,original?:{st
   let starts_at=vietnamTimestamp(date,from),ends_at=vietnamTimestamp(date,to);
   // Restore unchanged instants before comparing: an old booking may last less than a minute.
   if (original && dateKey(original.starts_at)===dateKey(original.ends_at)) {
-    if (date.trim()===dateOnly(original.starts_at) && from.trim()===timeOnly(original.starts_at)) starts_at=original.starts_at;
-    if (date.trim()===dateOnly(original.ends_at) && to.trim()===timeOnly(original.ends_at)) ends_at=original.ends_at;
+    if (dateKey(starts_at)===dateKey(original.starts_at) && from.trim()===timeOnly(original.starts_at)) starts_at=original.starts_at;
+    if (dateKey(ends_at)===dateKey(original.ends_at) && to.trim()===timeOnly(original.ends_at)) ends_at=original.ends_at;
   }
   if (Date.parse(ends_at)<=Date.parse(starts_at)) {
     throw new Error('Đến giờ phải sau Từ giờ trong cùng ngày Việt Nam; không đặt qua ngày');

@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { dateTime, request, useData } from './api';
-import { dateKey, dateOnly, timeOnly, reservationTimes } from './date-time';
+import { calendarDate, dateKey, dateOnly, parseDate, timeOnly, reservationTimes } from './date-time';
 import type { Booking, Table } from './types';
 import { Feedback, Field, formValues, Grid, useAction, type ScreenProps } from './ui';
 
@@ -17,21 +17,20 @@ export function Reservations({tables,table,refresh,reload}:ScreenProps & {tables
   const [edit,setEdit]=useState<Booking | null>(null);
   const [open,setOpen]=useState(false);
   const action=useAction(reload);
-  const formatId=useId();
   const legacy=!!edit && dateKey(edit.starts_at)!==dateKey(edit.ends_at);
   return <section className="reservations" aria-label={table ? `Lịch đặt bàn ${table.table_number}` : 'Quản lý đặt bàn'}>
     <div className="section-title"><h3>{table ? 'Lịch đặt bàn' : 'Danh sách đặt bàn'}</h3>
       <button type="button" className="secondary" disabled={action.busy} onClick={()=>{setEdit(null);setOpen(!open);}}>
         {open ? 'Đóng biểu mẫu' : 'Tạo đặt bàn'}</button></div>
     <Feedback busy={action.busy} error={action.error} message={action.message}/>
-    {open && <p id={formatId} className="muted">Ngày dd/mm/yyyy · Giờ HH:mm (24 giờ) · Giờ Việt Nam. Chỉ đặt trong cùng một ngày.</p>}
     {open && legacy && <p className="notice error" role="alert">Lịch cũ: {dateTime(edit.starts_at)} – {dateTime(edit.ends_at)}.
       Hãy sửa ngày hoặc giờ để xác nhận điều chỉnh về cùng ngày trước khi lưu. Dữ liệu cũ chưa bị thay đổi.</p>}
     {open && <form key={edit?.id ?? table?.id ?? 'new'} className="fields" aria-busy={action.busy} onSubmit={(event)=>{
       event.preventDefault();const body=formValues(event.currentTarget);
       void action.run(async()=>{
+        const bookingDate=parseDate(body.booking_date);
         const unchangedLegacy=legacy && edit
-          && body.booking_date.trim()===dateOnly(edit.starts_at)
+          && bookingDate===dateKey(edit.starts_at)
           && body.from_time.trim()===timeOnly(edit.starts_at)
           && body.to_time.trim()===timeOnly(edit.ends_at);
         if (unchangedLegacy) throw new Error('Hãy chủ động sửa ngày hoặc giờ của lịch cũ qua ngày trước khi lưu');
@@ -50,11 +49,14 @@ export function Reservations({tables,table,refresh,reload}:ScreenProps & {tables
         <option value="">Chọn bàn</option>{tables.map((item)=><option key={item.id} value={item.id}>{item.table_number} · {item.capacity} chỗ</option>)}
       </select></Field>
       <Field label="Ngày đặt bàn"><input name="booking_date" type="text" inputMode="text" placeholder="dd/mm/yyyy" maxLength={10}
-        aria-required="true" aria-describedby={formatId} defaultValue={edit ? dateOnly(edit.starts_at) : ''} disabled={action.busy}/></Field>
+        aria-required="true" defaultValue={edit ? dateOnly(edit.starts_at) : ''} onBlur={(event)=>{
+          try {event.currentTarget.value=calendarDate(parseDate(event.currentTarget.value));}
+          catch { /* Keep incomplete/invalid input for correction and submit-time validation. */ }
+        }} disabled={action.busy}/></Field>
       <Field label="Từ giờ"><input name="from_time" type="text" inputMode="text" placeholder="HH:mm" maxLength={5}
-        aria-required="true" aria-describedby={formatId} defaultValue={edit ? timeOnly(edit.starts_at) : ''} disabled={action.busy}/></Field>
+        aria-required="true" defaultValue={edit ? timeOnly(edit.starts_at) : ''} disabled={action.busy}/></Field>
       <Field label="Đến giờ"><input name="to_time" type="text" inputMode="text" placeholder="HH:mm" maxLength={5}
-        aria-required="true" aria-describedby={formatId} defaultValue={edit ? timeOnly(edit.ends_at) : ''} disabled={action.busy}/></Field>
+        aria-required="true" defaultValue={edit ? timeOnly(edit.ends_at) : ''} disabled={action.busy}/></Field>
       <Field label="Ghi chú đặt bàn"><input name="note" defaultValue={edit?.note ?? ''} maxLength={1000} disabled={action.busy}/></Field>
       <button disabled={action.busy}>Lưu đặt bàn</button>
     </form>}

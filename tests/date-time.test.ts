@@ -4,14 +4,23 @@ import { calendarDate,dateOnly,dateTime,parseDate,parseDateTime,reservationTimes
 import { setupTestApp,TEST_PASSWORD } from './support.js';
 import { setupWebTest } from './web-support.js';
 
-test('Date/time · strict dd/mm/yyyy, leap years, 24h and Vietnam timezone independent of device',()=>{
+test('Date/time · flexible day/month input, leap years, 24h and Vietnam timezone independent of device',()=>{
   const previous=process.env.TZ;
   try {
     for(const timezone of ['UTC','America/Los_Angeles','Asia/Tokyo']) {
       process.env.TZ=timezone;
       assert.equal(parseDate('03/12/2027'),'2027-12-03');
+      for(const input of ['2/2/2027','2/02/2027','02/2/2027','02/02/2027']) {
+        assert.equal(parseDate(input),'2027-02-02');
+        assert.equal(calendarDate(parseDate(input)),'02/02/2027');
+      }
+      assert.equal(parseDate('3/12/2027'),'2027-12-03');
+      assert.equal(parseDateTime('2/2/2027 15:30'),'2027-02-02T08:30:00.000Z');
+      assert.equal(parseDate('29/2/2028'),'2028-02-29');
+      assert.throws(()=>parseDate('29/2/2027'));
+      assert.throws(()=>parseDate('31/2/2027'));
       assert.equal(parseDate('29/02/2028'),'2028-02-29');
-      for(const invalid of ['','31/02/2027','29/02/2027','12/31/2027','3/12/2027']) assert.throws(()=>parseDate(invalid));
+      for(const invalid of ['','31/02/2027','29/02/2027','12/31/2027','2027/2/2','2/2/27','0/2/2027','32/1/2027']) assert.throws(()=>parseDate(invalid));
       const times=reservationTimes('03/12/2027','15:30','17:00');
       assert.equal(times.starts_at,'2027-12-03T08:30:00.000Z');
       assert.equal(dateTime(times.starts_at),'03/12/2027 15:30');
@@ -21,7 +30,7 @@ test('Date/time · strict dd/mm/yyyy, leap years, 24h and Vietnam timezone indep
       assert.equal(calendarDate('2027-12-03'),'03/12/2027');
       assert.equal(parseDateTime('03/12/2027 15:30'),times.starts_at);
       const original={starts_at:'2027-12-03T15:30:10.123+07:00',ends_at:'2027-12-03T15:30:20.456+07:00'};
-      assert.deepEqual(reservationTimes('03/12/2027','15:30','15:30',original),original);
+      assert.deepEqual(reservationTimes('3/12/2027','15:30','15:30',original),original);
       assert.deepEqual(reservationTimes('03/12/2027','15:30','15:31',original),{
         starts_at:original.starts_at,ends_at:'2027-12-03T08:31:00.000Z',
       });
@@ -183,13 +192,13 @@ test('Reservations · legacy cross-day edit rejects retyping original values wit
   await ui.mount(session);await ui.waitFor(()=>!!ui.container.querySelector('.table-card'));await ui.click('Đặt bàn');
   await ui.waitFor(()=>ui.container.textContent!.includes('Lịch cũ qua ngày'));await ui.click('Sửa đặt bàn');
   // All three fields fire change events, but the final values still match the original form.
-  for(const [label,value] of [['Ngày đặt bàn','03/12/2100'],['Từ giờ','01:00'],['Đến giờ','22:00']]) {
+  for(const [label,value] of [['Ngày đặt bàn','3/12/2100'],['Từ giờ','01:00'],['Đến giờ','22:00']]) {
     await ui.fill(label,'');await ui.fill(label,value);
   }
   await ui.fill('Ghi chú đặt bàn','Chỉ muốn sửa ghi chú');await ui.click('Lưu đặt bàn');
   await ui.waitFor(()=>ui.container.textContent!.includes('Hãy chủ động sửa'));
   assert.equal(ui.field('Ghi chú đặt bàn').value,'Chỉ muốn sửa ghi chú');
-  assert.equal(ui.field('Ngày đặt bàn').value,'03/12/2100');
+  assert.equal(ui.field('Ngày đặt bàn').value,'3/12/2100');
   assert.equal(ui.field('Từ giờ').value,'01:00');assert.equal(ui.field('Đến giờ').value,'22:00');
   const updates=()=>ui.requests.filter(r=>r.path===`/api/reservations/${saved.id}`&&r.method==='PATCH');
   assert.equal(updates().length,0,'Unchanged final date/time must not send an update');
@@ -209,4 +218,30 @@ test('Reservations · legacy cross-day edit rejects retyping original values wit
   assert.equal(result.note,'Chỉ muốn sửa ghi chú');
   assert.equal(Date.parse(result.starts_at),Date.parse(original.starts_at));
   assert.equal(Date.parse(result.ends_at),Date.parse('2100-12-03T21:30:00+07:00'));
+});
+
+test('Reservations · short dates normalize on blur and save without the visible format guide',async(t)=>{
+  const ui=await setupWebTest(t);
+  const session=await ui.api('/auth/login',200,undefined,{username:'waiter',password:TEST_PASSWORD});
+  const manager=await ui.login('manager');
+  const table=await ui.api('/tables',201,manager,{table_number:'SHORT-DATE',capacity:4});
+  await ui.mount(session);await ui.waitFor(()=>!!ui.container.querySelector('.table-card'));await ui.click('Đặt bàn');
+  await ui.click('Tạo đặt bàn');
+  assert.doesNotMatch(ui.container.textContent!,/Ngày dd\/mm\/yyyy · Giờ HH:mm/);
+  await ui.fill('Tên khách','Khách nhập ngày ngắn');await ui.fill('Điện thoại','0901234567');await ui.fill('Bàn',table.id);
+  await ui.fill('Ngày đặt bàn','2/2/2100');
+  await ui.act(async()=>{ui.field('Ngày đặt bàn').dispatchEvent(new ui.window.FocusEvent('focusout',{bubbles:true}));});
+  assert.equal(ui.field('Ngày đặt bàn').value,'02/02/2100');
+  await ui.fill('Ngày đặt bàn','31/2/2100');
+  await ui.act(async()=>{ui.field('Ngày đặt bàn').dispatchEvent(new ui.window.FocusEvent('focusout',{bubbles:true}));});
+  assert.equal(ui.field('Ngày đặt bàn').value,'31/2/2100','Invalid input must remain available for correction');
+  // Submitting without blur must also accept the abbreviated date.
+  await ui.fill('Ngày đặt bàn','2/2/2100');await ui.fill('Từ giờ','15:30');await ui.fill('Đến giờ','17:00');
+  await ui.click('Lưu đặt bàn');await ui.waitFor(()=>!ui.container.querySelector('input[name="guest_name"]'));
+  await ui.waitFor(()=>ui.container.textContent!.includes('15:30 – 17:00'));
+  const cell=ui.container.querySelector('.reservations tbody tr td:nth-child(3)')!;
+  assert.equal(cell.textContent,'02/02/210015:30 – 17:00');
+  const sent=ui.requests.find(r=>r.path==='/api/reservations'&&r.method==='POST')!.body;
+  assert.equal(Date.parse(sent.starts_at),Date.parse('2100-02-02T15:30:00+07:00'));
+  await ui.click('Sửa đặt bàn');assert.equal(ui.field('Ngày đặt bàn').value,'02/02/2100');
 });
