@@ -42,6 +42,7 @@ export function Staff({refresh,reload}:ScreenProps) {
 export function MenuAdmin({refresh,reload}:ScreenProps) {
   const [term,setTerm]=useState('');
   const [category,setCategory]=useState('');
+  const [categoryEdit,setCategoryEdit]=useState<MenuCategory | null>(null);
   const menu=useData<MenuDetails[]>(`/menu-items?q=${encodeURIComponent(term)}`,refresh);
   const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
@@ -97,12 +98,31 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
       <Feedback busy={action.busy} error={action.error} message={action.message}/>
       <div className="split menu-toolbar">
         <Field label="Tìm món theo mã hoặc tên"><input type="search" maxLength={120} value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập mã hoặc tên món…"/></Field>
-        <form className="fields" aria-busy={action.busy} onSubmit={(e)=>{
+        <form key={categoryEdit?.id ?? 'new-category'} className="fields" aria-busy={action.busy} onSubmit={(e)=>{
           e.preventDefault();const form=e.currentTarget;const body=formValues(form);
-          void action.run(async()=>{await request('/menu-categories',body);form.reset();});
-        }}><Field label="Tên nhóm món mới"><input name="name" required maxLength={80}/></Field>
-          <button className="secondary" disabled={action.busy}>Thêm nhóm</button></form>
+          void action.run(async()=>{
+            await request(categoryEdit ? `/menu-categories/${categoryEdit.id}` : '/menu-categories',body,categoryEdit ? 'PATCH' : 'POST');
+            setCategoryEdit(null);form.reset();
+          });
+        }}><Field label={categoryEdit ? 'Tên nhóm món' : 'Tên nhóm món mới'}><input name="name" defaultValue={categoryEdit?.name ?? ''} required maxLength={80}/></Field>
+          <button className="secondary" disabled={action.busy}>{categoryEdit ? 'Lưu nhóm' : 'Thêm nhóm'}</button>
+          {categoryEdit && <button type="button" className="secondary" disabled={action.busy} onClick={()=>setCategoryEdit(null)}>Hủy sửa nhóm</button>}</form>
       </div>
+      <details className="category-management"><summary>Quản lý nhóm món</summary>
+        <Grid source={categories} emptyMessage="Chưa có nhóm món." columns={['Nhóm món','Thao tác']} rows={(categories?.value ?? []).map(group=>[
+          group.name,<div className="actions">
+            <button type="button" className="secondary" aria-label={`Sửa nhóm ${group.name}`} disabled={action.busy} onClick={()=>setCategoryEdit(group)}>Sửa nhóm</button>
+            <button type="button" className="secondary" aria-label={`Xóa nhóm ${group.name}`} disabled={action.busy} onClick={()=>{
+              if (!window.confirm(`Xóa nhóm "${group.name}"? Nhóm phải được chuyển hoặc xóa hết món trước.`)) return;
+              void action.run(async()=>{
+                await request(`/menu-categories/${group.id}`,undefined,'DELETE');
+                if (category===group.id) setCategory('');
+                if (categoryEdit?.id===group.id) setCategoryEdit(null);
+              },'Đã xóa nhóm món');
+            }}>Xóa nhóm</button>
+          </div>,
+        ])}/>
+      </details>
       <DataState source={categories}/>
       <FilterChips label="Nhóm món" value={category} change={setCategory} items={[
         {value:'',label:'Tất cả'},...(categories?.value ?? []).map((item)=>({value:item.id,label:item.name})),
@@ -118,7 +138,14 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
             onClick={()=>selectForEdit(item,true)}>Sửa</button>
             <button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(()=>
               request(`/menu-items/${item.id}`,{is_available:!item.is_available},'PATCH'))}>
-              {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button></div>
+              {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button>
+            <button type="button" className="secondary" disabled={action.busy || uploading} aria-label={`Xóa món ${item.name}`} onClick={()=>{
+              if (!window.confirm(`Xóa món "${item.name}" khỏi thực đơn?`)) return;
+              void action.run(async()=>{
+                await request(`/menu-items/${item.id}`,undefined,'DELETE');
+                if (edit?.id===item.id) selectForEdit(null,false);
+              },'Đã xóa món khỏi thực đơn');
+            }}>Xóa món</button></div>
         </div>
       </article>)}</div>
     </Panel>

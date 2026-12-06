@@ -39,6 +39,8 @@ export type Booking = {
   note: string | null;
 };
 export type OrderItem = {
+  category_id?: string;
+  category?: string;
   id: string;
   order_id: string;
   visit_id: string;

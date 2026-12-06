@@ -19,9 +19,9 @@ try {
   await client.query(`
     INSERT INTO menu_categories(name) VALUES ('Món chính'),('Đồ uống') ON CONFLICT DO NOTHING;
     INSERT INTO menu_items(code,name,category_id,sale_price)
-      SELECT 'MC01','Cơm gà',id,65000 FROM menu_categories WHERE name='Món chính' ON CONFLICT DO NOTHING;
+      SELECT 'MC01','Cơm gà',id,65000 FROM menu_categories WHERE name='Món chính' AND deleted_at IS NULL ON CONFLICT DO NOTHING;
     INSERT INTO menu_items(code,name,category_id,sale_price)
-      SELECT 'DU01','Trà tắc',id,25000 FROM menu_categories WHERE name='Đồ uống' ON CONFLICT DO NOTHING;
+      SELECT 'DU01','Trà tắc',id,25000 FROM menu_categories WHERE name='Đồ uống' AND deleted_at IS NULL ON CONFLICT DO NOTHING;
     INSERT INTO dining_tables(table_number,capacity,display_order)
       VALUES ('B01',4,1),('B02',6,2),('B03',2,3) ON CONFLICT DO NOTHING;
     INSERT INTO ingredients(code,name,unit,safety_qty)
