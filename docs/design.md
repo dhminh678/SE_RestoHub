@@ -374,6 +374,8 @@ Kênh WebSocket (`WSS`) duy trì kết nối thời gian thực với độ tr�
 | 10 | `status` | `VARCHAR(20)` | `NOT NULL, DEFAULT 'CONFIRMED', CHECK (status IN ('CONFIRMED', 'SEATED', 'CANCELLED', 'COMPLETED'))` | Vòng đời phiếu đặt bàn: `CONFIRMED` (đã xác nhận), `SEATED` (khách đã nhận bàn), `CANCELLED` (đã hủy), `COMPLETED` (đã kết thúc lượt phục vụ). Chỉ chuyển trạng thái theo các luồng nghiệp vụ được quy định tại Mục 3.4. |
 | 11 | `aggregate_version` | `BIGINT` | `NOT NULL, DEFAULT 0, CHECK (aggregate_version >= 0)` | Bộ đếm version cho sự kiện của aggregate; tăng nguyên tử dưới khóa dòng trong transaction nghiệp vụ theo Mục 4.2.14. |
 
+**Quy ước ngày giờ đặt bàn:** Biểu mẫu nhập một ngày `dd/mm/yyyy` và hai giờ `HH:mm` (24 giờ). Hai mốc phải thuộc cùng ngày tại `Asia/Ho_Chi_Minh`, giờ kết thúc sau giờ bắt đầu. Danh sách hiển thị ngày chung một lần và khoảng giờ. API vẫn nhận timestamp ISO có múi giờ; không lưu chuỗi ngày định dạng giao diện vào CSDL. Lịch cũ qua ngày được giữ nguyên, hiển thị cả hai ngày và yêu cầu điều chỉnh hợp lệ khi sửa; xem [quy ước và nghiệm thu ngày giờ](date-time.md).
+
 #### 4.2.6. Bảng `orders` (Phiếu gọi món theo bàn)
 
 | STT | Tên thuộc tính | Kiểu dữ liệu | Ràng buộc | Diễn giải |

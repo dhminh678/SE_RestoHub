@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { currency,dateTime,request,useData } from './api';
+import { currency,request,useData } from './api';
 import { Icon } from './icons';
 import { useMobileViewport } from './mobile-viewport';
+import { reservationLabel } from './date-time';
 import { Reservations } from './reservations';
 import type { Booking,MenuDetails,OrderItem,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,statusLabels,useAction,type ScreenProps } from './ui';
@@ -73,7 +74,7 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
         <Field label="Số khách thực tế"><input type="number" name="guest_count" min="1" max={current.capacity} defaultValue="1" required/></Field>
         <Field label="Phiếu đặt bàn"><select name="reservation_id"><option value="">Khách đến trực tiếp</option>
           {bookings?.value?.filter((b) => b.status==='ACTIVE' && Date.parse(b.ends_at)>Date.now() && Date.parse(b.starts_at)-Date.now()<=30*60_000)
-            .map((b) => <option key={b.id} value={b.id}>{b.guest_name} · {dateTime(b.starts_at)}</option>)}
+            .map((b) => <option key={b.id} value={b.id}>{b.guest_name} · {reservationLabel(b.starts_at,b.ends_at)}</option>)}
         </select></Field>
         <button disabled={action.busy}>Xếp khách</button>
       </form>}

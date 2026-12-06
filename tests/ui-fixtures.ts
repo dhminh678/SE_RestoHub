@@ -1,3 +1,4 @@
+import { nearReservationWindow } from './reservation-fixtures.js';
 import { randomUUID } from 'node:crypto';
 import type { Session } from '../apps/web/src/types.js';
 import { setupTestApp, TEST_PASSWORD } from './support.js';
@@ -43,8 +44,8 @@ export async function seedRestaurant(api: TestApi) {
   const invoice=await api(`/visits/${visits[3].id}/checkout`,201,cashier,{
     quote_key:quote.quote_key,request_id:randomUUID(),payment_method:'CASH',cash_received:'100000',confirm_pending:true,
   });
-  const now=Date.now();
+  const window=nearReservationWindow(15);
   await api('/reservations',201,waiter,{table_id:tables[5].id,guest_name:'Khách đặt trước',guest_phone:'0900000000',guest_count:2,
-    starts_at:new Date(now+15*60_000).toISOString(),ends_at:new Date(now+90*60_000).toISOString()});
+    starts_at:window.start,ends_at:window.end});
   return {sessions,main,drinks,dish,beef,drink,orange,ingredients,tables,visits,order1,order2,order4,invoice};
 }

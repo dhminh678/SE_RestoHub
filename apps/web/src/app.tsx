@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { io } from "socket.io-client";
+import { dateOnly } from "./date-time";
 import { apiOrigin, getSession, request } from "./api";
 import { MenuAdmin, Reports, roles, Staff } from "./admin";
 import { Cashier } from "./cashier";
@@ -224,9 +225,7 @@ function Workspace({
           <span className={connected ? 'connection online' : 'connection'} role="status"><span aria-hidden="true" className="connection-dot"/>{connected ? 'Đã kết nối' : 'Đang kết nối lại'}</span>
           <button type="button" className="secondary refresh-button" aria-label="Làm mới" title="Làm mới" onClick={reload}><Icon name="refresh"/><span className="sr-only">Làm mới</span></button>
         </div>
-        {role==='MANAGER' && <div className="topbar-date"><small>HÔM NAY</small><time>{new Intl.DateTimeFormat('vi-VN',{
-          weekday:'long',day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Ho_Chi_Minh',
-        }).format(new Date())}</time></div>}
+        {role==='MANAGER' && <div className="topbar-date"><small>HÔM NAY</small><time>{dateOnly(new Date().toISOString())}</time></div>}
         <div className="account"><span className="account-avatar" aria-hidden="true">{avatar}</span>
           <span className="account-name"><strong>{session.user.full_name}</strong><small>{roles[role]}</small></span>
           {role!=='MANAGER' && <button type="button" className="secondary logout-button" disabled={action.busy} onClick={signOut}><Icon name="logout"/><span>Đăng xuất</span></button>}

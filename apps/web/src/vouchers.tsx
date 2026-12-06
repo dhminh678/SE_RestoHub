@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { currency, dateTime, request, useData } from './api';
+import { parseDateTime } from './date-time';
 import type { DiscountType, Voucher } from './types';
 import { Feedback, Field, formValues, Grid, Panel, useAction, type ScreenProps } from './ui';
 
@@ -27,28 +28,23 @@ export function Vouchers({ refresh, reload }: ScreenProps) {
   return (
     <Panel title="Mã giảm giá">
       <Feedback error={list?.error ?? action.error} message={action.message} />
+      <p id="voucher-date-format" className="muted">Ngày giờ dd/mm/yyyy HH:mm · Hệ 24 giờ · Giờ Việt Nam.</p>
       <form
         className="fields"
         onSubmit={(e) => {
           e.preventDefault();
           const form = e.currentTarget;
           const b = formValues(form);
-          const validFrom = new Date(b.valid_from);
-          const validUntil = new Date(b.valid_until);
           void action.run(async () => {
-            if (Number.isNaN(validFrom.getTime()) || Number.isNaN(validUntil.getTime())) {
-              throw new Error('Thời hạn áp dụng chưa hợp lệ');
-            }
-            if (validUntil <= validFrom) {
-              throw new Error('Thời điểm hết hạn phải sau thời điểm bắt đầu');
-            }
+            const validFrom=parseDateTime(b.valid_from), validUntil=parseDateTime(b.valid_until);
+            if (Date.parse(validUntil)<=Date.parse(validFrom)) throw new Error('Thời điểm hết hạn phải sau thời điểm bắt đầu');
             await request('/vouchers', {
               code: b.code.trim().toUpperCase(),
               discount_type: discountType,
               discount_value: b.discount_value.trim(),
               min_subtotal: b.min_subtotal.trim() || '0',
-              valid_from: validFrom.toISOString(),
-              valid_until: validUntil.toISOString(),
+              valid_from: validFrom,
+              valid_until: validUntil,
             });
             form.reset();
             setDiscountType('FIXED');
@@ -82,10 +78,10 @@ export function Vouchers({ refresh, reload }: ScreenProps) {
           <input name="min_subtotal" type="number" min="0" step="1" defaultValue="0" required />
         </Field>
         <Field label="Hiệu lực từ">
-          <input name="valid_from" type="datetime-local" required />
+          <input name="valid_from" type="text" placeholder="dd/mm/yyyy HH:mm" aria-describedby="voucher-date-format" required />
         </Field>
         <Field label="Hết hạn lúc">
-          <input name="valid_until" type="datetime-local" required />
+          <input name="valid_until" type="text" placeholder="dd/mm/yyyy HH:mm" aria-describedby="voucher-date-format" required />
         </Field>
         <button disabled={action.busy}>Tạo mã giảm giá</button>
       </form>
