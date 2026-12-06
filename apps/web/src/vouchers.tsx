@@ -28,7 +28,6 @@ export function Vouchers({ refresh, reload }: ScreenProps) {
   return (
     <Panel title="Mã giảm giá">
       <Feedback error={list?.error ?? action.error} message={action.message} />
-      <p id="voucher-date-format" className="muted">Ngày giờ dd/mm/yyyy HH:mm · Hệ 24 giờ · Giờ Việt Nam.</p>
       <form
         className="fields"
         onSubmit={(e) => {
@@ -78,10 +77,10 @@ export function Vouchers({ refresh, reload }: ScreenProps) {
           <input name="min_subtotal" type="number" min="0" step="1" defaultValue="0" required />
         </Field>
         <Field label="Hiệu lực từ">
-          <input name="valid_from" type="text" placeholder="dd/mm/yyyy HH:mm" aria-describedby="voucher-date-format" required />
+          <input name="valid_from" type="text" placeholder="dd/mm/yyyy HH:mm" required />
         </Field>
         <Field label="Hết hạn lúc">
-          <input name="valid_until" type="text" placeholder="dd/mm/yyyy HH:mm" aria-describedby="voucher-date-format" required />
+          <input name="valid_until" type="text" placeholder="dd/mm/yyyy HH:mm" required />
         </Field>
         <button disabled={action.busy}>Tạo mã giảm giá</button>
       </form>

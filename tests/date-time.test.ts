@@ -132,6 +132,15 @@ test('Date/time · report filters keep ISO API dates and vouchers use Vietnam ti
   await ui.mount(session);
   await ui.waitFor(()=>!!ui.container.querySelector('.metrics'));
   await ui.act(async()=>{ui.container.querySelector<HTMLDetailsElement>('.report-options')!.open=true;});
+  await ui.fill('Từ ngày','2/2/2027');await ui.fill('Đến trước ngày','3/2/2027');
+  for(const label of ['Từ ngày','Đến trước ngày']) {
+    await ui.act(async()=>{ui.field(label).dispatchEvent(new ui.window.FocusEvent('focusout',{bubbles:true}));});
+  }
+  assert.equal(ui.field('Từ ngày').value,'02/02/2027');
+  assert.equal(ui.field('Đến trước ngày').value,'03/02/2027');
+  await ui.fill('Từ ngày','31/2/2027');
+  await ui.act(async()=>{ui.field('Từ ngày').dispatchEvent(new ui.window.FocusEvent('focusout',{bubbles:true}));});
+  assert.equal(ui.field('Từ ngày').value,'31/2/2027');
   const queries:string[]=[];
   ui.intercept(async request=>{if(request.url.pathname==='/api/reports/revenue')queries.push(request.url.search);return request.next();});
   await ui.fill('Từ ngày','03/12/2027');await ui.fill('Đến trước ngày','04/12/2027');
@@ -146,6 +155,7 @@ test('Date/time · report filters keep ISO API dates and vouchers use Vietnam ti
   await ui.waitFor(()=>!!ui.container.querySelector('[role="alert"]'));
   assert.equal(ui.field('Từ ngày').value,'31/02/2027');
   await ui.click('Mã giảm giá');await ui.waitFor(()=>!!ui.container.querySelector('input[name="valid_from"]'));
+  assert.doesNotMatch(ui.container.textContent!,/Ngày giờ dd\/mm\/yyyy HH:mm · Hệ 24 giờ/);
   await ui.fill('Mã giảm giá','DATETEST');await ui.fill('Giá trị (VNĐ)','1000');
   await ui.fill('Hiệu lực từ','03/12/2100 15:30');await ui.fill('Hết hạn lúc','04/12/2100 00:00');
   await ui.click('Tạo mã giảm giá');await ui.waitFor(()=>ui.container.textContent!.includes('Đã tạo mã giảm giá'));

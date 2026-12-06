@@ -82,9 +82,21 @@ Các fixture đặt bàn được điều chỉnh để vẫn nằm trong cùng 
 - [Danh sách sau khi lưu 1440×900, en-US](evidence/date-time/list-1440-en-US.png).
 - [Từ chối lịch qua ngày 390×844, vi-VN](evidence/date-time/reject-overnight-390-vi-VN.png).
 
-**Chưa xác nhận riêng trên Chrome và Edge bản cài chính thức, thiết bị di động thật hoặc PostgreSQL 16.** Kết quả Chromium ở trên không thay thế các lượt kiểm tra đó. Chỉ đánh dấu các tiêu chí tương ứng hoàn tất sau khi kiểm chứng thực tế. Chưa có kết quả GitHub Actions cho patch chưa mở PR.
+## Trạng thái nghiệm thu PR #31
 
-## Các bước nghiệm thu thủ công còn lại
+- Commit `1437266` đã có check GitHub Actions `verify` thành công. Workflow chạy Node.js 24, `npm run check`, `npm run build`, migration và `npm test` với PostgreSQL 16 qua `TEST_DATABASE_URL`. Kết quả tại commit này là **70/70**, thay cho số 69/69 trong mô tả PR. [Kết quả CI](https://github.com/dhminh678/SE_RestoHub/actions/runs/47609276582/job/145954980716).
+- Tác giả đã đánh dấu hoàn tất nghiệm thu Chrome và Edge bản cài chính thức trong PR #31. Đây là xác nhận thủ công của tác giả. Các lượt Chromium tự động và ảnh ở trên được thực hiện riêng. [Xác nhận trong PR](https://github.com/dhminh678/SE_RestoHub/pull/31).
+- Khi thêm commit mới, kết quả CI gắn với commit mới được dùng để nghiệm thu bản cuối của PR.
+- Hai ô ngày lọc báo cáo chuẩn hóa về `dd/mm/yyyy` khi rời ô. Ngày không hợp lệ được giữ để sửa.
+- Biểu đồ doanh thu trên vùng rộng giữ các mốc ngày hiện có. Trên vùng rộng tối đa 520px, trục X hiển thị tối đa ba nhãn đầy đủ năm, tăng cỡ chữ và giữ toàn bộ điểm dữ liệu cùng ngày trong tooltip.
+- Màn hình voucher dùng nhãn trường và placeholder ngày giờ để hướng dẫn nhập.
+
+Kiểm tra bổ sung cho review PR #31 đã chạy với Chromium headless, biểu đồ có 7 và 8 điểm ở `390×900` và `1440×900`. Các nhãn ngày hiển thị không chồng nhau, số điểm dữ liệu được giữ đủ, hai ô lọc chuẩn hóa khi rời ô và dòng hướng dẫn voucher đã được gỡ.
+
+- [Biểu đồ 390px](evidence/date-time/revenue-chart-390.png).
+- [Biểu đồ 1440px](evidence/date-time/revenue-chart-1440.png).
+
+## Các bước chạy lại nghiệm thu
 
 1. Áp dụng patch, chạy ba lệnh kiểm tra ở trên; khởi động ứng dụng theo `README.md`.
 2. Mở Chrome rồi Edge; mỗi trình duyệt kiểm tra với ngôn ngữ tiếng Việt và tiếng Anh.
@@ -94,4 +106,4 @@ Các fixture đặt bàn được điều chỉnh để vẫn nằm trong cùng 
 6. Thử `23:00`–`01:00`, xác nhận bị chặn, không tự chuyển ngày. Kiểm tra lại khi thiết bị dùng múi giờ khác Việt Nam.
 7. Với dữ liệu thử riêng có lịch cũ qua ngày, xác nhận hiển thị đủ hai ngày và cảnh báo, không thể lưu sửa ghi chú khi chưa chủ động điều chỉnh khoảng ngày/giờ.
 8. Kiểm tra Quản lý: bộ lọc báo cáo, voucher, lịch đặt bàn; Thu ngân: tra cứu và bản xem trước in hóa đơn, đều dùng ngày đủ bốn chữ số và giờ 24h.
-9. Đính kèm kết quả Chrome/Edge, log kiểm thử PostgreSQL 16 hoặc CI vào PR trước khi đóng toàn bộ tiêu chí nghiệm thu.
+9. Đối chiếu kết quả CI của commit cuối và cập nhật mô tả PR thành 70/70 tests. Đính kèm minh chứng bổ sung nếu có lượt nghiệm thu mới.
