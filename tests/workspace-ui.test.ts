@@ -82,11 +82,14 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
 
   await t.test('phục vụ chỉnh số lượng, ghi chú và giữ phiếu gọi món khi mất mạng',async()=>{
     const requestStart=ui.requests.length;
+    const dishImage='https://example.com/com-ga.webp';
+    await ui.api(`/menu-items/${f.dish.id}`,200,f.sessions.manager.token,{image_url:dishImage},'PATCH');
     await ui.mount(f.sessions.waiter);
     await ui.waitFor(()=>ui.container.querySelectorAll('.table-card').length===6);
     await ui.click('B01',true);
     await ui.waitFor(()=>ui.container.querySelectorAll('.order-menu-item').length===4);
     const add=[...ui.container.querySelectorAll<HTMLButtonElement>('button')].find((button)=>button.getAttribute('aria-label')==='Thêm Cơm gà xối mỡ')!;
+    assert.equal(add.querySelector<HTMLImageElement>('.dish-initial img')?.src,dishImage);
     await ui.act(async()=>add.click());await ui.click('+');
     await ui.fill('Ghi chú Cơm gà xối mỡ','Không hành, ít cay');
     assert.equal(ui.container.querySelector('.quantity-control output')?.textContent,'2');
