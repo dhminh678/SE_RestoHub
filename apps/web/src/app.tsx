@@ -146,8 +146,14 @@ function Workspace({
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [connected, setConnected] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcements, setAnnouncements] = useState<{ id: string; text: string; tone: "info" | "warning" }[]>([]);
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
+  const pushAnnouncement = useCallback((text: string, tone: "info" | "warning" = "info") => {
+    setAnnouncements((current) => {
+      if (current.some((item) => item.text === text && item.tone === tone)) return current;
+      return [...current.slice(-4), { id: `${Date.now()}-${Math.random()}`, text, tone }];
+    });
+  }, []);
   const action = useAction(reload);
   const role = session.user.role_code;
   const kdsAlerts = useKdsAlerts();
@@ -176,8 +182,19 @@ function Workspace({
     ]) {
       socket.on(event, (item) => {
         if (role === "WAITER" && event === "DISH_COMPLETED_EVENT")
-          setAnnouncement(
-            `Bàn ${item.table_number} · ${item.item_name} đã xong`,
+          pushAnnouncement(`Bàn ${item.table_number} · ${item.item_name} đã xong`);
+        if (
+          role === "WAITER" &&
+          event === "MENU_UPDATED_EVENT" &&
+          item?.reason === "UNAVAILABLE_REPORTED" &&
+          item?.is_available === false &&
+          item?.name
+        )
+          pushAnnouncement(
+            item.cancelled_count
+              ? `Món ${item.name} đã hết · Đã hủy ${item.cancelled_count} món đang chờ`
+              : `Món ${item.name} đã hết`,
+            "warning",
           );
         if (role === "CHEF" && event === "NEW_ORDER_EVENT" && item?.id)
           notifyIncomingOrder(String(item.id));
@@ -193,7 +210,7 @@ function Workspace({
       socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [session.token, reload, role, notifyIncomingOrder]);
+  }, [session.token, reload, role, notifyIncomingOrder, pushAnnouncement]);
   const pages = views[role];
   const signOut=()=>void action.run(async()=>{await request('/auth/logout',{});logout();});
   const profile=<Panel title="Tài khoản của tôi">
@@ -245,7 +262,7 @@ function Workspace({
         {role!=='MANAGER' && navigation}
         <main>
           <Feedback error={action.error}/>
-          {announcement && <div className="notice" role="status">{announcement} <button className="secondary" onClick={()=>setAnnouncement('')}>Đóng</button></div>}
+          {announcements.map((item)=><div key={item.id} className={`notice ${item.tone === "warning" ? "warning" : ""}`} role="status">{item.text} <button type="button" className="secondary" onClick={()=>setAnnouncements((current)=>current.filter((entry)=>entry.id!==item.id))}>Đóng</button></div>)}
           <div key={page}>{pages[page].render({refresh,reload,profile,kdsAlerts})}</div>
         </main>
       </div>

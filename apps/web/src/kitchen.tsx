@@ -51,7 +51,11 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
   }, [alerts.pendingScrollOrderId, alerts.clearPendingScroll, queue]);
 
   const action = useAction(reload);
-  const displayCategory = menu?.error ? '' : category;
+  const categoryNames=[...new Set([
+    ...(menu?.value ?? []).map(item=>item.category),
+    ...(queue?.value ?? []).map(item=>item.category).filter((name): name is string=>!!name),
+  ])];
+  const displayCategory = !menu?.error && categoryNames.includes(category) ? category : '';
   const dishFor = (item: OrderItem) => menu?.value?.find((dish) => dish.id === item.menu_item_id);
   const pending = queue?.value?.filter((item) => item.status !== 'DONE').length;
   const pendingLabel = !queue || queue.loading ? 'Đang tải món chờ…'
@@ -80,7 +84,7 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
     </HeaderActions>
     <Panel title="Danh sách món" className="kds-panel" description="Ưu tiên món chờ lâu nhất ở đầu mỗi danh sách."
       actions={<div className="kds-toolbar-actions"><FilterChips label="Nhóm món tại bếp" value={displayCategory} change={setCategory} items={[
-        { value: '', label: 'Tất cả nhóm' }, ...[...new Set((menu?.value ?? []).map((item) => item.category))].map((name) => ({ value: name, label: name })),
+        { value: '', label: 'Tất cả nhóm' }, ...categoryNames.map(name=>({value:name,label:name})),
       ]} /><details className="kds-state-filter"><summary>Lọc trạng thái</summary>
         <FilterChips label="Lọc tiến độ bếp" value={filter} change={setFilter} items={[
           { value: 'ALL', label: 'Tất cả' }, ...columns.map((column) => ({ value: column.status, label: column.label })),
@@ -90,7 +94,7 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
       <Feedback busy={action.busy} error={action.error} message={action.message} />
       <DataState source={queue} empty={queue?.value?.length === 0} emptyMessage="Chưa có món chờ xử lý." retry={reload} />
       <div ref={boardRef} className={`kds-board ${filter === 'ALL' ? '' : 'kds-filtered'}`}>{columns.filter((column) => filter === 'ALL' || column.status === filter).map((column) => {
-        const items = (queue?.value ?? []).filter((item) => item.status === column.status && (!displayCategory || dishFor(item)?.category === displayCategory));
+        const items = (queue?.value ?? []).filter((item) => item.status === column.status && (!displayCategory || (dishFor(item)?.category ?? item.category) === displayCategory));
         return <section className={`kds-column ${column.status.toLowerCase()}`} key={column.status} aria-label={column.label}>
           <header className="kds-column-heading"><h3><span className="kds-column-icon"><Icon name={column.icon} /></span>{column.label}</h3>
             <span className="tag" title={`${new Set(items.map((item) => item.order_id)).size} phiếu · ${items.length} dòng món`}>{items.length}</span></header>
@@ -131,9 +135,9 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
                   }}>
                     <Icon name={item.status === 'QUEUED' ? 'play' : 'check'} />{item.status === 'QUEUED' ? 'Bắt đầu chế biến' : 'Hoàn thành món'}
                   </button> : <p className="kitchen-completed"><Icon name="check" />Đã báo cho nhân viên phục vụ</p>}
-                  <button type="button" className="secondary report-unavailable" disabled={action.busy} onClick={() => {
-                    if (window.confirm('Ngừng nhận thêm món này trên thực đơn?')) void action.run(() => request(`/menu-items/${item.menu_item_id}/report-unavailable`, {}));
-                  }}>Báo hết món</button>
+                  {dishFor(item) && <button type="button" className="secondary report-unavailable" disabled={action.busy} onClick={() => {
+                    if (window.confirm('Báo hết món này? Các món đang chờ chế biến sẽ tự hủy và gỡ khỏi KDS.')) void action.run(() => request(`/menu-items/${item.menu_item_id}/report-unavailable`, {}), 'Đã báo hết món');
+                  }}>Báo hết món</button>}
                 </div>
                 <small className="kitchen-order-code">{item.order_code}</small>
               </article>;
