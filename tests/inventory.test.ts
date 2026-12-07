@@ -143,7 +143,7 @@ test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/,
   assert.equal((await upload(chefToken, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 403);
   assert.equal((await upload(cashierToken, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 403);
 
-  // Thiếu file, sai định dạng hoặc URL ảnh không hợp lệ -> 400
+  // Thiếu file, sai định dạng, quá 10 MB hoặc URL ảnh không hợp lệ -> 400
   assert.equal((await upload(managerToken)).status, 400);
   const fakeRes = await upload(managerToken, {
     data: Buffer.from('not an image'),
@@ -151,6 +151,15 @@ test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/,
     type: 'image/jpeg',
   });
   assert.equal(fakeRes.status, 400);
+  assert.match(((await fakeRes.json()) as { error: string }).error, /JPEG, PNG, WebP, GIF, AVIF/);
+
+  const tooLargeRes = await upload(managerToken, {
+    data: Buffer.alloc(10 * 1024 * 1024 + 1, 0xff),
+    name: 'too-large.png',
+    type: 'image/png',
+  });
+  assert.equal(tooLargeRes.status, 400);
+  assert.match(((await tooLargeRes.json()) as { error: string }).error, /10 MB/);
 
   // Upload hợp lệ -> nén WebP <= 2 MB, lưu vào thư mục ingredients/ và mở lại được qua URL
   const okRes = await upload(managerToken, { data: validPng, name: 'onion.png', type: 'image/png' });
@@ -192,6 +201,8 @@ test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/,
   assert.equal(kept.image_url, uploadedUrl);
 
   const secondUrl = 'https://cdn.example.com/menu-images/ingredients/hanh-tim-moi.webp';
+  await api(`/ingredients/${created.id}`, 403, chefToken, { image_url: secondUrl }, 'PATCH');
+  await api(`/ingredients/${created.id}`, 403, waiterToken, { image_url: secondUrl }, 'PATCH');
   const replaced = await api(`/ingredients/${created.id}`, 200, managerToken, { image_url: secondUrl }, 'PATCH');
   assert.equal(replaced.image_url, secondUrl);
 
@@ -308,17 +319,19 @@ test('Inventory · dùng chung bucket Supabase Storage theo thư mục ingredien
   assert.equal((await api('/ingredients', 200, managerToken)).length, 0);
 });
 
-test('Inventory · nâng cấp migration từ 001 sang 002 giữ nguyên nguyên liệu cũ', async (t) => {
+test('Inventory · nâng cấp migration từ 001..003 sang 004 giữ nguyên nguyên liệu cũ', async (t) => {
   const database = await PGlite.create({ extensions: { btree_gist }, parsers: { 20: String, 1700: String } });
   t.after(() => database.close());
 
   await database.exec(await readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8'));
+  await database.exec(await readFile(new URL('../db/migrations/002_menu_soft_delete.sql', import.meta.url), 'utf8'));
+  await database.exec(await readFile(new URL('../db/migrations/003_order_item_cancel_reason.sql', import.meta.url), 'utf8'));
   await database.query(
     "INSERT INTO ingredients(code, name, unit, stock_qty, safety_qty) VALUES('OLD1', 'Hành lá', 'kg', 3.500, 1.000)",
   );
   const before = (await database.query<Record<string, unknown>>('SELECT * FROM ingredients WHERE code = $1', ['OLD1'])).rows[0];
 
-  await database.exec(await readFile(new URL('../db/migrations/002_ingredient_images.sql', import.meta.url), 'utf8'));
+  await database.exec(await readFile(new URL('../db/migrations/004_ingredient_images.sql', import.meta.url), 'utf8'));
   const after = (await database.query<Record<string, unknown>>('SELECT * FROM ingredients WHERE code = $1', ['OLD1'])).rows[0];
   assert.deepEqual(after, { ...before, image_url: null });
 });

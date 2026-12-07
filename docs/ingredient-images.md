@@ -19,5 +19,6 @@ Khi chạy local không cấu hình Supabase (`NODE_ENV !== 'production'`), tệ
 
 - **Phân quyền:** Chỉ tài khoản `MANAGER` được tải ảnh lên (`POST /api/ingredient-images`) và tạo/sửa `image_url` của nguyên liệu (`POST /api/ingredients`, `PATCH /api/ingredients/:id`). Vai trò `CHEF` đọc `image_url` qua `GET /api/ingredients` trên màn hình **Kho bếp**.
 - **Nén và kiểm tra:** Chấp nhận JPEG, PNG, WebP, GIF, AVIF (tối đa 10 MB đầu vào), tự động xoay theo EXIF, thu gọn và nén sang WebP không quá 2 MB.
-- **Thao tác trên giao diện (`Quản lý nguyên liệu`):** Chọn ảnh để xem trước và tải lên, dán URL ảnh `http(s)://...`, thay ảnh mới hoặc bấm **Gỡ ảnh** để đặt `image_url = null`. Nút lưu tự khóa khi ảnh đang tải; nếu đổi nguyên liệu trong lúc đang tải, phản hồi cũ không ghi đè nguyên liệu đang chọn; nếu lưu thất bại, biểu mẫu giữ nguyên dữ liệu đã nhập.
+- **Migration:** `db/migrations/004_ingredient_images.sql` bổ sung cột `image_url text NULL` cho bảng `ingredients`, giữ nguyên dữ liệu hiện có.
+- **Thao tác trên giao diện (`Quản lý nguyên liệu`):** Chọn tệp ảnh để xem trước và tải lên, thay ảnh mới hoặc bấm **Gỡ ảnh** để đặt `image_url = null`. Nút lưu tự khóa khi ảnh đang tải; nếu đổi nguyên liệu trong lúc đang tải, phản hồi cũ không ghi đè nguyên liệu đang chọn; nếu upload hoặc lưu thất bại, biểu mẫu giữ nguyên dữ liệu đã nhập và ảnh hiện tại.
 - **Lưu ý xóa/thay ảnh:** Thao tác gỡ hoặc thay ảnh chỉ cập nhật cột `ingredients.image_url` trong PostgreSQL, không tự ý xóa tệp trên Storage để tránh làm hỏng liên kết nếu vẫn còn bản ghi khác tham chiếu.

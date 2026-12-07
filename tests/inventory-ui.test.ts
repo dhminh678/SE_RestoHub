@@ -19,11 +19,17 @@ test('Inventory UI · Quản lý thêm/thay/gỡ ảnh, giữ biểu mẫu khi l
   const ui = await setupWebTest(t);
   const f = await seedRestaurant(ui.api);
 
+  const oldRiceUrl = 'https://cdn.example.com/menu-images/ingredients/gao-cu.webp';
+
   const validPng = await sharp({
     create: { width: 400, height: 300, channels: 3, background: { r: 220, g: 160, b: 60 } },
   }).png().toBuffer();
+  const replacementPng = await sharp({
+    create: { width: 320, height: 240, channels: 3, background: { r: 90, g: 160, b: 110 } },
+  }).png().toBuffer();
   const garlicFile = new File([new Uint8Array(validPng)], 'garlic.png', { type: 'image/png' });
   const riceFailFile = new File([new Uint8Array(validPng)], 'rice-fail.png', { type: 'image/png' });
+  const riceNewFile = new File([new Uint8Array(replacementPng)], 'rice-new.png', { type: 'image/png' });
 
   let failNextUpload = false;
   let activeUploadFile: File = garlicFile;
@@ -80,10 +86,14 @@ test('Inventory UI · Quản lý thêm/thay/gỡ ảnh, giữ biểu mẫu khi l
       && ui.container.querySelector<HTMLButtonElement>('button[aria-label="Sửa Gạo thơm"]')?.disabled === false,
   );
 
-  // 3. Sửa Gạo thơm -> giả lập lỗi upload 502, sau đó đặt URL hợp lệ và thử lưu thất bại (409 trùng mã) vẫn giữ dữ liệu nhập
+  // 3. Sửa Gạo thơm: gắn sẵn ảnh cũ, upload mới thất bại (502) vẫn giữ ảnh cũ; upload thành công rồi lưu lỗi (409 trùng mã) vẫn giữ dữ liệu nhập
+  await ui.api(`/ingredients/${f.ingredients[0].id}`, 200, f.sessions.manager.token, { image_url: oldRiceUrl }, 'PATCH');
+  await ui.act(async () => ui.container.querySelector<HTMLButtonElement>('[aria-label="Làm mới"]')!.click());
+  await ui.waitFor(() => ui.container.querySelector(`.ingredient-thumbnail img[src="${oldRiceUrl}"]`) !== null);
   const editRiceBtn = ui.container.querySelector<HTMLButtonElement>('button[aria-label="Sửa Gạo thơm"]')!;
   await ui.act(async () => editRiceBtn.click());
   await ui.waitFor(() => ui.container.querySelector('.ingredient-editor') !== null);
+  assert.equal(ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src, oldRiceUrl);
 
   failNextUpload = true;
   activeUploadFile = riceFailFile;
@@ -92,16 +102,27 @@ test('Inventory UI · Quản lý thêm/thay/gỡ ảnh, giữ biểu mẫu khi l
     selectUploadFile(fileInput2, riceFailFile, ui.window.Event);
   });
   await ui.waitFor(() => ui.container.querySelector('[role="alert"]')?.textContent?.includes('Không thể lưu ảnh lên máy chủ lưu trữ') === true);
+  assert.equal(ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src, oldRiceUrl);
 
-  // Thử đổi mã trùng NL99 và nhập URL mới -> API trả 409 nhưng biểu mẫu vẫn giữ nguyên mã và URL đã nhập
+  // Tải ảnh thay thế thành công rồi thử lưu với mã trùng NL99 -> API trả 409 nhưng biểu mẫu vẫn giữ nguyên mã và ảnh vừa tải
   failNextUpload = false;
-  const riceNewUrl = 'https://cdn.example.com/menu-images/ingredients/gao-thom.webp';
+  activeUploadFile = riceNewFile;
+  await ui.act(async () => {
+    selectUploadFile(fileInput2, riceNewFile, ui.window.Event);
+  });
+  await ui.waitFor(() => {
+    const preview = ui.container.querySelector<HTMLImageElement>('img.menu-preview');
+    return Boolean(preview && preview.src !== oldRiceUrl && preview.src.includes('/uploads/menu/ingredients/'));
+  });
+  const riceNewUrl = ui.container.querySelector<HTMLImageElement>('img.menu-preview')!.src;
+  const riceNewRelative = new URL(riceNewUrl).pathname.replace(/^\/uploads\/menu\//, '');
+  t.after(() => unlink(path.join(LOCAL_MENU_UPLOAD_DIR, riceNewRelative)).catch(() => undefined));
+
   await ui.fill('Mã nguyên liệu', 'NL99');
-  await ui.fill('URL ảnh', riceNewUrl);
   await ui.click('Lưu nguyên liệu');
   await ui.waitFor(() => ui.container.querySelector('[role="alert"]')?.textContent?.includes('tồn tại') === true);
   assert.equal((ui.field('Mã nguyên liệu') as HTMLInputElement).value, 'NL99');
-  assert.equal((ui.field('URL ảnh') as HTMLInputElement).value, riceNewUrl);
+  assert.equal(ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src, riceNewUrl);
 
   // Sửa lại mã đúng và lưu thành công
   await ui.fill('Mã nguyên liệu', 'NL01');
@@ -116,7 +137,6 @@ test('Inventory UI · Quản lý thêm/thay/gỡ ảnh, giữ biểu mẫu khi l
   await ui.act(async () => ui.container.querySelector<HTMLButtonElement>('button[aria-label="Sửa Tỏi Lý Sơn"]')!.click());
   await ui.waitFor(() => ui.container.querySelector('img.menu-preview') !== null);
   await ui.click('Gỡ ảnh');
-  assert.equal((ui.field('URL ảnh') as HTMLInputElement).value, '');
   assert.equal(ui.container.querySelector('img.menu-preview'), null);
   await ui.click('Lưu nguyên liệu');
   await ui.waitFor(() => ui.container.querySelector('.ingredient-editor') === null && ui.container.querySelector(`img[src="${createdImageUrl}"]`) === null);
@@ -179,7 +199,7 @@ test('Inventory UI · khóa nút lưu khi ảnh đang tải và đổi nguyên l
 
   // Đổi sang sửa Thịt gà trong lúc ảnh của Gạo thơm chưa tải xong
   await ui.act(async () => ui.container.querySelector<HTMLButtonElement>('button[aria-label="Sửa Thịt gà"]')!.click());
-  await ui.waitFor(() => (ui.field('URL ảnh') as HTMLInputElement).value === chickenUrl);
+  await ui.waitFor(() => ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src === chickenUrl);
   assert.equal(ui.button('Lưu nguyên liệu').disabled, false);
 
   // Upload cũ hoàn tất sau khi đã đổi sang Thịt gà -> KHÔNG được ghi đè ảnh của Thịt gà
@@ -188,7 +208,6 @@ test('Inventory UI · khóa nút lưu khi ảnh đang tải và đổi nguyên l
     await new Promise((resolve) => setTimeout(resolve, 40));
   });
 
-  assert.equal((ui.field('URL ảnh') as HTMLInputElement).value, chickenUrl);
   assert.equal(ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src, chickenUrl);
   await ui.unmount();
 });

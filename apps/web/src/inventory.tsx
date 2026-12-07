@@ -121,7 +121,6 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
             <Field label="Chọn ảnh nguyên liệu">
               <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
             </Field>
-            <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>{setImageUrl(e.target.value);setUploadError(null);}} disabled={uploading} maxLength={2048}/></Field>
             {previewSrc && <div className="ingredient-preview-group">
               <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh nguyên liệu"/>
               <button type="button" className="secondary" disabled={action.busy || uploading} onClick={removeImage}>Gỡ ảnh</button>
