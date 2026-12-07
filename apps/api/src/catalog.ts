@@ -5,6 +5,7 @@ import type { Connection, Database } from './db.js';
 import { HttpError, id, money, requireRow, text } from './http.js';
 
 export type Publish = (event: string, data: object, roles?: string[]) => void;
+const UNAVAILABLE_CANCEL_REASON = 'Món đã hết';
 
 export function catalogRoutes(db: Database, publish: Publish) {
   const router = Router();
@@ -118,11 +119,99 @@ export function catalogRoutes(db: Database, publish: Publish) {
   });
   router.post('/menu-items/:id/report-unavailable', permit('CHEF'), async (req, res) => {
     const menuItemId = id.parse(req.params.id);
-    const row = await catalogWrite(async tx => requireRow((await tx.query(
-      'UPDATE menu_items SET is_available=false WHERE id=$1 AND deleted_at IS NULL RETURNING id',[menuItemId],
-    )).rows[0]));
-    publish('MENU_UPDATED_EVENT', { id: row.id });
-    res.json(row);
+    const result = await catalogWrite(async (tx) => {
+      const menu = requireRow(
+        (
+          await tx.query<{ id: string; name: string; is_available: boolean }>(
+            'UPDATE menu_items SET is_available = false WHERE id = $1 AND deleted_at IS NULL RETURNING id, name, is_available',
+            [menuItemId],
+          )
+        ).rows[0],
+      );
+      // Lock open visits before order items to stay consistent with order and checkout lock ordering.
+      await tx.query(
+        `
+        SELECT v.id
+        FROM table_visits v
+        WHERE v.closed_at IS NULL
+          AND EXISTS (
+            SELECT 1
+            FROM orders o
+            JOIN order_items i ON i.order_id = o.id
+            WHERE o.visit_id = v.id
+              AND i.menu_item_id = $1
+              AND i.status = 'QUEUED'
+          )
+        ORDER BY v.id
+        FOR UPDATE OF v
+        `,
+        [menuItemId],
+      );
+      const targets = (
+        await tx.query<{ id: string; visit_id: string; table_number: string }>(
+          `
+          SELECT i.id, o.visit_id, t.table_number
+          FROM order_items i
+          JOIN orders o ON o.id = i.order_id
+          JOIN table_visits v ON v.id = o.visit_id
+          JOIN dining_tables t ON t.id = v.table_id
+          WHERE i.menu_item_id = $1
+            AND i.status = 'QUEUED'
+            AND v.closed_at IS NULL
+          ORDER BY i.id
+          FOR UPDATE OF i
+          `,
+          [menuItemId],
+        )
+      ).rows;
+      if (!targets.length) {
+        return { menu, cancelled: [] as { id: string; visit_id: string; table_number: string; item_name: string; status: string; cancel_reason: string | null; version: number }[] };
+      }
+      const targetMeta = new Map(targets.map((target) => [target.id, target]));
+      const cancelled = (
+        await tx.query<{ id: string; item_name: string; status: string; cancel_reason: string | null; version: number }>(
+          `
+          UPDATE order_items
+          SET status = 'CANCELLED',
+              cancel_reason = $2,
+              version = version + 1,
+              updated_at = now()
+          WHERE id = ANY($1::bigint[])
+          RETURNING id, item_name, status, cancel_reason, version
+          `,
+          [targets.map((target) => target.id), UNAVAILABLE_CANCEL_REASON],
+        )
+      ).rows.map((updated) => ({ ...updated, ...targetMeta.get(updated.id)! }));
+      return { menu, cancelled };
+    });
+    publish('MENU_UPDATED_EVENT', {
+      id: result.menu.id,
+      name: result.menu.name,
+      is_available: result.menu.is_available,
+      reason: 'UNAVAILABLE_REPORTED',
+      cancelled_count: result.cancelled.length,
+    });
+    for (const item of result.cancelled) {
+      publish(
+        'ORDER_ITEM_UPDATED_EVENT',
+        {
+          id: item.id,
+          visit_id: item.visit_id,
+          table_number: item.table_number,
+          item_name: item.item_name,
+          status: item.status,
+          cancel_reason: item.cancel_reason,
+          version: item.version,
+        },
+        ['WAITER', 'CHEF', 'CASHIER'],
+      );
+    }
+    res.json({
+      id: result.menu.id,
+      name: result.menu.name,
+      is_available: result.menu.is_available,
+      cancelled_item_ids: result.cancelled.map((item) => item.id),
+    });
   });
   return router;
 }

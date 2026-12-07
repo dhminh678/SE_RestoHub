@@ -136,7 +136,7 @@ export function Kitchen({ refresh, reload, kdsAlerts }: ScreenProps & { kdsAlert
                     <Icon name={item.status === 'QUEUED' ? 'play' : 'check'} />{item.status === 'QUEUED' ? 'Bắt đầu chế biến' : 'Hoàn thành món'}
                   </button> : <p className="kitchen-completed"><Icon name="check" />Đã báo cho nhân viên phục vụ</p>}
                   {dishFor(item) && <button type="button" className="secondary report-unavailable" disabled={action.busy} onClick={() => {
-                    if (window.confirm('Ngừng nhận thêm món này trên thực đơn?')) void action.run(() => request(`/menu-items/${item.menu_item_id}/report-unavailable`, {}));
+                    if (window.confirm('Báo hết món này? Các món đang chờ chế biến sẽ tự hủy và gỡ khỏi KDS.')) void action.run(() => request(`/menu-items/${item.menu_item_id}/report-unavailable`, {}), 'Đã báo hết món');
                   }}>Báo hết món</button>}
                 </div>
                 <small className="kitchen-order-code">{item.order_code}</small>

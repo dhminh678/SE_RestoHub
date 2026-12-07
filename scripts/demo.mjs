@@ -25,9 +25,10 @@ const db = {
 };
 
 // 1. Chạy migration
-const migrationDirectory = new URL('../db/migrations/', import.meta.url);
-for (const name of (await readdir(migrationDirectory)).filter(name => name.endsWith('.sql')).sort()) {
-  await pg.exec(await readFile(new URL(name,migrationDirectory),'utf8'));
+const migrationsDir = new URL('../db/migrations/', import.meta.url);
+const migrationFiles = (await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort();
+for (const name of migrationFiles) {
+  await pg.exec(await readFile(new URL(name, migrationsDir), 'utf8'));
 }
 
 // 2. Tạo tài khoản mẫu

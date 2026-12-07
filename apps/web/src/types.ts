@@ -52,6 +52,7 @@ export type OrderItem = {
   unit_price: string;
   note: string | null;
   status: string;
+  cancel_reason: string | null;
   version: number;
   sent_at: string | null;
 };

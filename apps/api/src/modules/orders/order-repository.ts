@@ -30,8 +30,29 @@ export async function insertOrder(tx: Connection, code: string, requestId: strin
   `, [code,requestId,requestHash,visitId,actorId])).rows[0];
 }
 
-export async function findAvailableMenuItem(tx: Connection, menuItemId: string) {
-  return (await tx.query('SELECT * FROM menu_items WHERE id=$1 AND is_available AND deleted_at IS NULL FOR SHARE', [menuItemId])).rows[0];
+export type MenuItemRow = {
+  id: string;
+  name: string;
+  sale_price: string;
+  is_available: boolean;
+  deleted_at: string | null;
+};
+
+export async function lockMenuItemsForShare(tx: Connection, menuItemIds: string[]) {
+  if (!menuItemIds.length) return new Map<string, MenuItemRow>();
+  const { rows } = await tx.query<MenuItemRow>(
+    'SELECT id, name, sale_price, is_available, deleted_at FROM menu_items WHERE id = ANY($1::bigint[]) ORDER BY id FOR SHARE',
+    [menuItemIds],
+  );
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+export async function listDraftMenuItemIds(tx: Connection, orderId: string) {
+  const { rows } = await tx.query<{ menu_item_id: string }>(
+    "SELECT DISTINCT menu_item_id FROM order_items WHERE order_id=$1 AND status='DRAFT' ORDER BY menu_item_id",
+    [orderId],
+  );
+  return rows.map((row) => row.menu_item_id);
 }
 
 export async function insertOrderItem(

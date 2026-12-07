@@ -14,14 +14,14 @@ import type { MenuImageStore } from '../apps/api/src/menu-upload.js';
 
 export const TEST_PASSWORD = 'test-account-local-only';
 const passwordHash = bcrypt.hash(TEST_PASSWORD, 10);
-const migrationDirectory = new URL('../db/migrations/', import.meta.url);
-const migrationSql = readdir(migrationDirectory).then(async files => {
-  const migrations = files.filter(name => name.endsWith('.sql')).sort();
-  return (await Promise.all(migrations.map(name => readFile(new URL(name,migrationDirectory),'utf8')))).join('\n');
-});
+const migrationsDir = new URL('../db/migrations/', import.meta.url);
+const migrationSqls = (async () => {
+  const files = (await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort();
+  return Promise.all(files.map((name) => readFile(new URL(name, migrationsDir), 'utf8')));
+})();
 
 async function createTestDatabase(): Promise<{ db: Database; close: () => Promise<void> }> {
-  const sql = await migrationSql;
+  const migrations = await migrationSqls;
   if (process.env.TEST_DATABASE_URL) {
     const schema = `test_${randomUUID().replaceAll('-', '')}`;
     const admin = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
@@ -33,7 +33,9 @@ async function createTestDatabase(): Promise<{ db: Database; close: () => Promis
     const prev = url.searchParams.get('options');
     url.searchParams.set('options', [prev, `-c search_path=${schema},public`].filter(Boolean).join(' '));
     const database = createDatabase(url.toString());
-    await database.query(sql.replace(/^CREATE EXTENSION IF NOT EXISTS btree_gist;\s*/m, ''));
+    for (const sql of migrations) {
+      await database.query(sql.replace(/^CREATE EXTENSION IF NOT EXISTS btree_gist;\s*/m, ''));
+    }
 
     return {
       db: database,
@@ -58,7 +60,9 @@ async function createTestDatabase(): Promise<{ db: Database; close: () => Promis
     query: adapter(pglite),
     transaction: (run) => pglite.transaction((tx) => run({ query: adapter(tx) })),
   };
-  await pglite.exec(sql);
+  for (const sql of migrations) {
+    await pglite.exec(sql);
+  }
   return { db, close: () => pglite.close() };
 }
 
