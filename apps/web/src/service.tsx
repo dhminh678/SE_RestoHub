@@ -111,6 +111,10 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
   useEffect(()=>{onDraftChange?.(cart.length>0);},[cart.length,onDraftChange]);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
+  const currentMenu=menu?.value;
+  const selectedMenuCategory=currentMenu?.some(item=>item.category===menuCategory) ? menuCategory : '';
+  const unavailableLines=currentMenu ? cart.filter(line=>!currentMenu.some(item=>item.id===line.menu_item_id && item.is_available)) : [];
+
   function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
@@ -119,13 +123,13 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
     {canOrder && <div className="order-desk">
       <h3>Chọn món</h3>
       <Field label="Tìm món"><input type="search" value={menuTerm} onChange={(e)=>setMenuTerm(e.target.value)} placeholder="Tên hoặc mã món…"/></Field>
-      <FilterChips label="Nhóm món để gọi" value={menuCategory} change={setMenuCategory} items={[
+      <FilterChips label="Nhóm món để gọi" value={selectedMenuCategory} change={setMenuCategory} items={[
         {value:'',label:'Tất cả'},...[...new Set((menu?.value ?? []).map((item)=>item.category))].map((name)=>({value:name,label:name})),
       ]}/>
-      <DataState source={menu} empty={!menu?.value?.some((item)=>(!menuCategory || item.category===menuCategory) &&
+      <DataState source={menu} empty={!menu?.value?.some((item)=>(!selectedMenuCategory || item.category===selectedMenuCategory) &&
         `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi')))}
         emptyMessage="Không có món phù hợp với bộ lọc." retry={reload}/>
-      <div className="order-menu-grid">{menu?.value?.filter((item)=>(!menuCategory || item.category===menuCategory) &&
+      <div className="order-menu-grid">{menu?.value?.filter((item)=>(!selectedMenuCategory || item.category===selectedMenuCategory) &&
         `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi'))).map((item)=><button
           type="button" key={item.id} className="order-menu-item" aria-label={`Thêm ${item.name}`} disabled={action.busy || !item.is_available}
           onClick={()=>{
@@ -142,6 +146,7 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
       <section className="cart" aria-label="Phiếu gọi món">
         <div className="section-title"><h3>Phiếu gọi món</h3><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} phần</span></div>
         {!cart.length && <p className="empty">Chạm vào món để thêm vào phiếu.</p>}
+        {unavailableLines.length>0 && <p className="notice error" role="alert">Món đã bị xóa hoặc ngừng phục vụ: {unavailableLines.map(line=>line.name).join(', ')}. Hãy bấm Bỏ ở các món này trước khi gửi bếp.</p>}
         {cart.map((line,index)=><div className="cart-line" key={index}>
           <div className="section-title"><strong>{line.name}</strong><button type="button" className="secondary" disabled={action.busy}
             aria-label={`Bỏ ${line.name}`} onClick={()=>{requestId.current=null;setCart((current)=>current.filter((_,i)=>i!==index));}}>Bỏ</button></div>
@@ -157,7 +162,7 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
         </div>)}
         {cart.length>0 && <div className="cart-footer"><div><small>Tiền món dự kiến</small><strong>{currency(cart.reduce((sum,line)=>sum+
           BigInt(line.quantity)*BigInt(menu?.value?.find((item)=>item.id===line.menu_item_id)?.sale_price ?? line.price),0n))}</strong></div>
-          <button type="button" disabled={action.busy} onClick={()=>{
+          <button type="button" disabled={action.busy || unavailableLines.length>0 || !menu?.value || !!menu.error} onClick={()=>{
             requestId.current ??= crypto.randomUUID();
             void action.run(async()=>{
               await request(`/visits/${visitId}/orders`,{items:cart.map(({menu_item_id,quantity,note})=>({menu_item_id,quantity,note})),request_id:requestId.current,send:true});

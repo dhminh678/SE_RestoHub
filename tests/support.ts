@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import type { TestContext } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
@@ -14,7 +14,11 @@ import type { MenuImageStore } from '../apps/api/src/menu-upload.js';
 
 export const TEST_PASSWORD = 'test-account-local-only';
 const passwordHash = bcrypt.hash(TEST_PASSWORD, 10);
-const migrationSql = readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8');
+const migrationDirectory = new URL('../db/migrations/', import.meta.url);
+const migrationSql = readdir(migrationDirectory).then(async files => {
+  const migrations = files.filter(name => name.endsWith('.sql')).sort();
+  return (await Promise.all(migrations.map(name => readFile(new URL(name,migrationDirectory),'utf8')))).join('\n');
+});
 
 async function createTestDatabase(): Promise<{ db: Database; close: () => Promise<void> }> {
   const sql = await migrationSql;

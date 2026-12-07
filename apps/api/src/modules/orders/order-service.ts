@@ -22,7 +22,7 @@ type ChangeOrderItem = {
 async function queueOrder(tx: Connection, orderId: string) {
   const available = await orders.lockAvailableDraftItems(tx,orderId);
   const remaining = await orders.countDraftItems(tx,orderId);
-  if (!available || available !== remaining) throw new HttpError(409, 'Phiếu trống hoặc có món đã ngừng phục vụ');
+  if (!available || available !== remaining) throw new HttpError(409, 'Phiếu trống hoặc có món đã bị xóa/ngừng phục vụ. Hãy loại món đó trước khi gửi');
   return orders.queueDraftItems(tx,orderId);
 }
 
@@ -42,7 +42,7 @@ export async function createOrder(db: Database, visitId: string, actorId: string
     const order = await orders.insertOrder(tx,makeCode('ORD'),b.request_id,requestHash,visitId,actorId);
     for (const line of b.items) {
       const menu = await orders.findAvailableMenuItem(tx,line.menu_item_id);
-      if (!menu) throw new HttpError(409, 'Có món không còn phục vụ');
+      if (!menu) throw new HttpError(409, 'Có món đã bị xóa hoặc không còn phục vụ. Hãy bỏ món đó khỏi phiếu');
       await orders.insertOrderItem(tx,order.id,menu,line.quantity,line.note);
     }
     return { order: b.send ? await queueOrder(tx,order.id) : order, created: true };

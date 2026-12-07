@@ -2,8 +2,9 @@ import type { Connection } from '../../db.js';
 import { requireRow } from '../../http.js';
 
 const orderItemsSql = `
-  SELECT i.*,o.code AS order_code,o.sent_at,o.visit_id,t.table_number
-  FROM order_items i JOIN orders o ON o.id=i.order_id
+  SELECT i.*,m.category_id,c.name AS category,o.code AS order_code,o.sent_at,o.visit_id,t.table_number
+  FROM order_items i JOIN menu_items m ON m.id=i.menu_item_id
+    JOIN menu_categories c ON c.id=m.category_id JOIN orders o ON o.id=i.order_id
     JOIN table_visits v ON v.id=o.visit_id JOIN dining_tables t ON t.id=v.table_id
 `;
 
@@ -30,7 +31,7 @@ export async function insertOrder(tx: Connection, code: string, requestId: strin
 }
 
 export async function findAvailableMenuItem(tx: Connection, menuItemId: string) {
-  return (await tx.query('SELECT * FROM menu_items WHERE id=$1 AND is_available FOR SHARE', [menuItemId])).rows[0];
+  return (await tx.query('SELECT * FROM menu_items WHERE id=$1 AND is_available AND deleted_at IS NULL FOR SHARE', [menuItemId])).rows[0];
 }
 
 export async function insertOrderItem(
@@ -45,7 +46,7 @@ export async function insertOrderItem(
 export async function lockAvailableDraftItems(tx: Connection, orderId: string) {
   const { rows } = await tx.query(`
     SELECT i.id FROM order_items i JOIN menu_items m ON m.id=i.menu_item_id
-    WHERE i.order_id=$1 AND i.status='DRAFT' AND m.is_available FOR SHARE OF m
+    WHERE i.order_id=$1 AND i.status='DRAFT' AND m.is_available AND m.deleted_at IS NULL ORDER BY m.id FOR SHARE OF m
   `, [orderId]);
   return rows.length;
 }

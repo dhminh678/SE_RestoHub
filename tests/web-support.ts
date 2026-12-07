@@ -1,3 +1,4 @@
+import { installDialogSupport } from './dialog-support.js';
 import assert from 'node:assert/strict';
 import { setTimeout as pause } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
@@ -28,6 +29,7 @@ export async function setupWebTest(t:TestContext) {
   const context=await setupTestApp(t);
   dom=new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>',{url:context.base});
   const window=dom.window;
+  installDialogSupport(window);
   for(const [key,value]of Object.entries({window,document:window.document,sessionStorage:window.sessionStorage,FormData:window.FormData,
     Event:window.Event,HTMLElement:window.HTMLElement,HTMLInputElement:window.HTMLInputElement,HTMLSelectElement:window.HTMLSelectElement,
     HTMLFormElement:window.HTMLFormElement,IS_REACT_ACT_ENVIRONMENT:true})) {
