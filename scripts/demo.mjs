@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
@@ -25,7 +25,11 @@ const db = {
 };
 
 // 1. Chạy migration
-await pg.exec(await readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8'));
+const migrationsDir = new URL('../db/migrations/', import.meta.url);
+const migrationFiles = (await readdir(migrationsDir)).filter((name) => name.endsWith('.sql')).sort();
+for (const name of migrationFiles) {
+  await pg.exec(await readFile(new URL(name, migrationsDir), 'utf8'));
+}
 
 // 2. Tạo tài khoản mẫu
 const seedPassword = randomBytes(16).toString('hex');

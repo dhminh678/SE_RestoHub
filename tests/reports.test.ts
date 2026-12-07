@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import ExcelJS from 'exceljs';
 import { JSDOM } from 'jsdom';
 import { PDFParse } from 'pdf-parse';
-import React from 'react';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { buildRevenueWorkbook } from '../apps/api/src/report-export.js';
 import { setupTestApp } from './support.js';
 
@@ -318,6 +319,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   });
   const win = dom.window;
   const prevGlobals = {
+    actEnvironment: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
     React: (globalThis as Record<string, unknown>).React,
     window: globalThis.window,
     document: globalThis.document,
@@ -328,6 +330,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   };
 
   Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
     React,
     window: win,
     document: win.document,
@@ -403,20 +406,11 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
 
   const container = win.document.getElementById('root')!;
   const root = createRoot(container);
-  const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
-  const waitFor = async (ready: () => boolean) => {
-    const deadline = Date.now() + 2000;
-    while (!ready()) {
-      if (Date.now() > deadline) throw new Error('Timed out waiting for Reports UI update');
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-  };
-
   t.after(async () => {
-    root.unmount();
-    await flush();
+    await act(async () => root.unmount());
     dom.window.close();
     Object.assign(globalThis, {
+      IS_REACT_ACT_ENVIRONMENT: prevGlobals.actEnvironment,
       React: prevGlobals.React,
       window: prevGlobals.window,
       document: prevGlobals.document,
@@ -429,8 +423,9 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     URL.revokeObjectURL = prevRevokeObjectURL;
   });
 
-  root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
-  await waitFor(() => container.querySelectorAll('.peak-chart .peak-col').length === 24 && container.querySelectorAll('table').length > 0);
+  await act(async () => {
+    root.render(React.createElement(Reports, { refresh: 0, reload: () => undefined }));
+  });
 
   const assertChartAndTableMatch = (expected: Record<number, number>) => {
     const cols = Array.from(container.querySelectorAll('.peak-chart .peak-col'));
@@ -457,12 +452,13 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   // Đổi khoảng ngày và bấm Xem báo cáo -> cả biểu đồ lẫn bảng cùng cập nhật
   const fromInput = container.querySelector('input[name="from"]') as HTMLInputElement;
   const toInput = container.querySelector('input[name="to"]') as HTMLInputElement;
-  fromInput.value = '2026-05-01';
-  toInput.value = '2026-05-02';
+  fromInput.value = '01/05/2026';
+  toInput.value = '02/05/2026';
   const form = fromInput.closest('form');
   assert.ok(form);
-  form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
-  await waitFor(() => container.querySelectorAll('.peak-chart .peak-col')[9]?.querySelector('.peak-count')?.textContent?.trim() === '4');
+  await act(async () => {
+    form.dispatchEvent(new win.Event('submit', { bubbles: true, cancelable: true }));
+  });
 
   assertChartAndTableMatch({ 9: 4, 19: 7 });
 
@@ -472,15 +468,17 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     el.dispatchEvent(new win.Event('input', { bubbles: true }));
     el.dispatchEvent(new win.Event('change', { bubbles: true }));
   };
-  setInputValue(fromInput, '2026-04-01');
-  setInputValue(toInput, '2026-04-15');
-  await flush();
+  await act(async () => {
+    setInputValue(fromInput, '01/04/2026');
+    setInputValue(toInput, '15/04/2026');
+  });
   const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
     b.textContent?.includes('Xuất Excel'),
   );
   assert.ok(exportBtn);
-  exportBtn.click();
-  await waitFor(() => lastExportUrl !== '');
+  await act(async () => {
+    exportBtn.click();
+  });
   assert.match(lastExportUrl, /from=2026-04-01/);
   assert.match(lastExportUrl, /to=2026-04-15/);
 });

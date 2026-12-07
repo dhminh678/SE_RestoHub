@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { currency, downloadFile, request, uploadMenuImage, useData } from './api';
+import { calendarDate, parseDate } from './date-time';
 import { Icon, type IconName } from './icons';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
@@ -38,9 +39,34 @@ export function Staff({refresh,reload}:ScreenProps) {
   </Panel>;
 }
 
+function MenuEditor({title,busy,onClose,children}: {
+  title:string; busy:boolean; onClose:()=>void; children:ReactNode;
+}) {
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    if (!dialog) return;
+    const opener=document.activeElement as HTMLElement | null;
+    const previousOverflow=document.body.style.overflow;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('input[name="name"]')?.focus({preventScroll:true});
+    document.body.style.overflow='hidden';
+    return ()=>{
+      if (dialog.open) dialog.close();
+      document.body.style.overflow=previousOverflow;
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+  },[]);
+  return <dialog ref={dialogRef} className="menu-editor-dialog" aria-label={title} aria-modal="true" onCancel={event=>{
+    event.preventDefault();
+    if (!busy) onClose();
+  }}><Panel title={title}>{children}</Panel></dialog>;
+}
+
 export function MenuAdmin({refresh,reload}:ScreenProps) {
   const [term,setTerm]=useState('');
   const [category,setCategory]=useState('');
+  const [categoryEdit,setCategoryEdit]=useState<MenuCategory | null>(null);
   const menu=useData<MenuDetails[]>(`/menu-items?q=${encodeURIComponent(term)}`,refresh);
   const categories=useData<MenuCategory[]>('/menu-categories',refresh);
   const [edit,setEdit]=useState<MenuDetails | null>(null);
@@ -96,12 +122,31 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
       <Feedback busy={action.busy} error={action.error} message={action.message}/>
       <div className="split menu-toolbar">
         <Field label="Tìm món theo mã hoặc tên"><input type="search" maxLength={120} value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Nhập mã hoặc tên món…"/></Field>
-        <form className="fields" aria-busy={action.busy} onSubmit={(e)=>{
+        <form key={categoryEdit?.id ?? 'new-category'} className="fields" aria-busy={action.busy} onSubmit={(e)=>{
           e.preventDefault();const form=e.currentTarget;const body=formValues(form);
-          void action.run(async()=>{await request('/menu-categories',body);form.reset();});
-        }}><Field label="Tên nhóm món mới"><input name="name" required maxLength={80}/></Field>
-          <button className="secondary" disabled={action.busy}>Thêm nhóm</button></form>
+          void action.run(async()=>{
+            await request(categoryEdit ? `/menu-categories/${categoryEdit.id}` : '/menu-categories',body,categoryEdit ? 'PATCH' : 'POST');
+            setCategoryEdit(null);form.reset();
+          });
+        }}><Field label={categoryEdit ? 'Tên nhóm món' : 'Tên nhóm món mới'}><input name="name" defaultValue={categoryEdit?.name ?? ''} required maxLength={80}/></Field>
+          <button className="secondary" disabled={action.busy}>{categoryEdit ? 'Lưu nhóm' : 'Thêm nhóm'}</button>
+          {categoryEdit && <button type="button" className="secondary" disabled={action.busy} onClick={()=>setCategoryEdit(null)}>Hủy sửa nhóm</button>}</form>
       </div>
+      <details className="category-management"><summary>Quản lý nhóm món</summary>
+        <Grid source={categories} emptyMessage="Chưa có nhóm món." columns={['Nhóm món','Thao tác']} rows={(categories?.value ?? []).map(group=>[
+          group.name,<div className="actions">
+            <button type="button" className="secondary" aria-label={`Sửa nhóm ${group.name}`} disabled={action.busy} onClick={()=>setCategoryEdit(group)}>Sửa nhóm</button>
+            <button type="button" className="secondary" aria-label={`Xóa nhóm ${group.name}`} disabled={action.busy} onClick={()=>{
+              if (!window.confirm(`Xóa nhóm "${group.name}"? Nhóm phải được chuyển hoặc xóa hết món trước.`)) return;
+              void action.run(async()=>{
+                await request(`/menu-categories/${group.id}`,undefined,'DELETE');
+                if (category===group.id) setCategory('');
+                if (categoryEdit?.id===group.id) setCategoryEdit(null);
+              },'Đã xóa nhóm món');
+            }}>Xóa nhóm</button>
+          </div>,
+        ])}/>
+      </details>
       <DataState source={categories}/>
       <FilterChips label="Nhóm món" value={category} change={setCategory} items={[
         {value:'',label:'Tất cả'},...(categories?.value ?? []).map((item)=>({value:item.id,label:item.name})),
@@ -117,11 +162,18 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
             onClick={()=>selectForEdit(item,true)}>Sửa</button>
             <button type="button" className="secondary" disabled={action.busy} onClick={()=>void action.run(()=>
               request(`/menu-items/${item.id}`,{is_available:!item.is_available},'PATCH'))}>
-              {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button></div>
+              {item.is_available ? 'Ngừng phục vụ' : 'Mở bán lại'}</button>
+            <button type="button" className="secondary" disabled={action.busy || uploading} aria-label={`Xóa món ${item.name}`} onClick={()=>{
+              if (!window.confirm(`Xóa món "${item.name}" khỏi thực đơn?`)) return;
+              void action.run(async()=>{
+                await request(`/menu-items/${item.id}`,undefined,'DELETE');
+                if (edit?.id===item.id) selectForEdit(null,false);
+              },'Đã xóa món khỏi thực đơn');
+            }}>Xóa món</button></div>
         </div>
       </article>)}</div>
     </Panel>
-    {editorOpen && <Panel title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'}>
+    {editorOpen && <MenuEditor title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'} busy={action.busy || uploading} onClose={()=>selectForEdit(null,false)}>
       <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy || uploading} onSubmit={(e)=>{
         e.preventDefault();const form=e.currentTarget;const body=formValues(form);
         void action.run(async()=>{
@@ -139,23 +191,27 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         <Field label="Chọn ảnh món">
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
         </Field>
-        <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading} maxLength={2048}/></Field>
-        {previewSrc && <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>}
+        {previewSrc && <>
+          <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>
+          <button type="button" className="secondary" disabled={action.busy || uploading} onClick={()=>{
+            setImageUrl('');
+            setLocalPreview(null);
+            setUploadError(null);
+          }}>Xóa ảnh hiện tại</button>
+        </>}
         {uploading && <span className="muted">Đang tải ảnh lên...</span>}
         <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
         <button disabled={action.busy || uploading}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu món' : 'Thêm món'}</button>
         <button type="button" className="secondary" disabled={action.busy || uploading} onClick={()=>selectForEdit(null,false)}>Đóng</button>
       </form>
       <Feedback error={uploadError ?? action.error}/>
-    </Panel>}
+    </MenuEditor>}
   </>;
 }
 
 const vietnamDate=(offset:number)=>new Date(Date.now()+7*3_600_000+offset*86_400_000).toISOString().slice(0,10);
 // Report periods are calendar dates, not instants to shift into a local timezone.
-const reportDate=(value:string)=>new Intl.DateTimeFormat('vi-VN',{
-  day:'2-digit',month:'2-digit',year:'numeric',timeZone:'UTC',
-}).format(new Date(value));
+const reportDate=calendarDate;
 
 function RevenueChart({series}: {series:Report['series']}) {
   if (!series.length) return <p className="empty">Chưa phát sinh doanh thu trong kỳ đã chọn.</p>;
@@ -164,6 +220,7 @@ function RevenueChart({series}: {series:Report['series']}) {
     x:40+index*640/Math.max(1,series.length-1),y:200-Number(item.revenue)*165/max,item,
   }));
   const line=points.map((point)=>`${point.x},${point.y}`).join(' ');
+  const compactLabels=new Set([0,Math.round((points.length-1)/2),points.length-1]);
   return <div className="revenue-chart"><svg viewBox="0 0 720 240" role="img" aria-label="Biểu đồ doanh thu theo kỳ đã chọn">
     <defs><linearGradient id="revenue-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#2563eb" stopOpacity=".2"/><stop offset="100%" stopColor="#2563eb" stopOpacity="0"/></linearGradient></defs>
     {[0,1,2,3].map((step)=><g key={step}><line x1="40" x2="680" y1={200-step*55} y2={200-step*55} className="chart-grid"/>
@@ -172,18 +229,24 @@ function RevenueChart({series}: {series:Report['series']}) {
     <polyline points={line} className="chart-line"/>
     {points.map(({x,y,item},index)=><g key={item.period}>
       <circle cx={x} cy={y} r={4} className="chart-dot"><title>{reportDate(item.period)} · {currency(item.revenue)}</title></circle>
-      {(index===0 || index===points.length-1 || (points.length<=8)) && <text x={x} y="225" textAnchor="middle">{new Intl.DateTimeFormat('vi-VN',{
-        day:'2-digit',month:'2-digit',timeZone:'UTC',
-      }).format(new Date(item.period))}</text>}
+      {(index===0 || index===points.length-1 || (points.length<=8)) && <text className={`chart-date-label${compactLabels.has(index) ? ' chart-date-compact' : ''}`}
+        x={x} y="225" textAnchor={index===0 ? 'start' : index===points.length-1 ? 'end' : 'middle'}>{reportDate(item.period)}</text>}
     </g>)}
   </svg></div>;
 }
 
 export function Reports({refresh,reload}:ScreenProps) {
   const [filter,setFilter]=useState({from:vietnamDate(0),to:vietnamDate(1),group:'day'});
-  const [draft,setDraft]=useState(filter);
+  const [draft,setDraft]=useState({...filter,from:calendarDate(filter.from),to:calendarDate(filter.to)});
+  const [dateError,setDateError]=useState('');
   const [exporting,setExporting]=useState<'xlsx' | 'pdf' | null>(null);
   const [exportError,setExportError]=useState<string | null>(null);
+  const normalizeDateFilter=(field:'from'|'to',value:string)=>{
+    try {
+      const normalized=calendarDate(parseDate(value));
+      setDraft((current)=>({...current,[field]:normalized}));
+    } catch { /* Keep invalid or incomplete input available for correction. */ }
+  };
   const data=useData<Report>(`/reports/revenue?${new URLSearchParams(filter)}`,refresh);
   const peakHoursData=useData<PeakHoursReport>(`/reports/peak-hours?${new URLSearchParams({from:filter.from,to:filter.to})}`,refresh);
   const report=data?.value;
@@ -191,12 +254,25 @@ export function Reports({refresh,reload}:ScreenProps) {
   const maxVisits=peakHours?.hours.reduce((m,item)=>Math.max(m,item.visits),1) ?? 1;
   const totalVisits=peakHours?.hours.reduce((sum,item)=>sum+item.visits,0) ?? 0;
   const handleExport = async (format: 'xlsx' | 'pdf') => {
-    setExporting(format);
-    setExportError(null);
-    setFilter(draft);
+    let next: { from: string; to: string; group: string };
     try {
-      const query = new URLSearchParams({ ...draft, format });
-      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${draft.from}-${draft.to}.${format}`);
+      next = {
+        from: parseDate(draft.from),
+        to: parseDate(draft.to),
+        group: draft.group,
+      };
+    } catch (err) {
+      setDateError(err instanceof Error ? err.message : 'Ngày không hợp lệ');
+      return;
+    }
+    setDateError('');
+    setExportError(null);
+    setDraft({ ...next, from: calendarDate(next.from), to: calendarDate(next.to) });
+    setFilter(next);
+    setExporting(format);
+    try {
+      const query = new URLSearchParams({ ...next, format });
+      await downloadFile(`/reports/export?${query}`, `bao-cao-doanh-thu-${next.from}-${next.to}.${format}`);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : 'Không thể xuất báo cáo');
     } finally {
@@ -225,16 +301,18 @@ export function Reports({refresh,reload}:ScreenProps) {
       <form className="fields" onSubmit={(e)=>{
         e.preventDefault();
         const submitted=formValues(e.currentTarget);
-        const next={
-          from:submitted.from || draft.from,
-          to:submitted.to || draft.to,
-          group:submitted.group || draft.group,
-        };
-        setDraft(next);
-        setFilter(next);
+        try {
+          const next={
+            from:parseDate(submitted.from),
+            to:parseDate(submitted.to),
+            group:submitted.group || draft.group,
+          };
+          setDraft({...next,from:calendarDate(next.from),to:calendarDate(next.to)});
+          setFilter(next);setDateError('');
+        } catch (error) {setDateError(error instanceof Error ? error.message : 'Ngày không hợp lệ');}
       }}>
-        <Field label="Từ ngày"><input type="date" name="from" value={draft.from} required onChange={(e)=>setDraft((prev)=>({...prev,from:e.target.value}))}/></Field>
-        <Field label="Đến trước ngày"><input type="date" name="to" value={draft.to} required onChange={(e)=>setDraft((prev)=>({...prev,to:e.target.value}))}/></Field>
+        <Field label="Từ ngày"><input type="text" inputMode="text" placeholder="dd/mm/yyyy" maxLength={10} name="from" value={draft.from} required onChange={(e)=>setDraft((prev)=>({...prev,from:e.target.value}))} onBlur={(e)=>normalizeDateFilter('from',e.target.value)}/></Field>
+        <Field label="Đến trước ngày"><input type="text" inputMode="text" placeholder="dd/mm/yyyy" maxLength={10} name="to" value={draft.to} required onChange={(e)=>setDraft((prev)=>({...prev,to:e.target.value}))} onBlur={(e)=>normalizeDateFilter('to',e.target.value)}/></Field>
         <Field label="Nhóm theo"><select name="group" value={draft.group} onChange={(e)=>setDraft((prev)=>({...prev,group:e.target.value}))}>
           <option value="day">Ngày</option><option value="week">Tuần</option><option value="month">Tháng</option></select></Field>
         <button disabled={data?.loading}>Xem báo cáo</button>
@@ -245,7 +323,7 @@ export function Reports({refresh,reload}:ScreenProps) {
           {exporting === 'pdf' ? 'Đang xuất PDF...' : 'Xuất PDF (.pdf)'}
         </button>
       </form>
-      <Feedback error={exportError ?? undefined}/>
+      <Feedback error={exportError || dateError || undefined}/>
     </Panel></details></HeaderActions>
     <DataState source={data} retry={reload}/>
     {peakHoursData?.error && <Feedback error={peakHoursData.error}/>}
@@ -283,7 +361,7 @@ export function Reports({refresh,reload}:ScreenProps) {
               <div className="peak-track">
                 <div className="peak-bar" style={{ height: `${heightPct}%` }} />
               </div>
-              <span className="peak-hour">{hh}h</span>
+              <span className="peak-hour">{hh}:00</span>
             </div>
           );
         })}

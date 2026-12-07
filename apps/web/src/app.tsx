@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { io } from "socket.io-client";
+import { dateOnly } from "./date-time";
 import { apiOrigin, getSession, request } from "./api";
 import { MenuAdmin, Reports, roles, Staff } from "./admin";
 import { Cashier } from "./cashier";
@@ -8,12 +9,17 @@ import { Kitchen } from "./kitchen";
 import { Service } from "./service";
 import { Vouchers } from "./vouchers";
 import { Icon, type IconName } from "./icons";
+import { useKdsAlerts, type KdsAlertController } from "./kds-alerts";
 import type { Role, Session } from "./types";
 import { Feedback, Field, formValues, HeaderSlot, Panel, useAction, type ScreenProps } from "./ui";
 
 const views: Record<
   Role,
-  { label: string; icon: IconName; render: (props: ScreenProps & {profile:React.ReactNode}) => React.ReactNode }[]
+  {
+    label: string;
+    icon: IconName;
+    render: (props: ScreenProps & { profile: React.ReactNode; kdsAlerts: KdsAlertController }) => React.ReactNode;
+  }[]
 > = {
   MANAGER: [
     { label: "Tổng quan", icon: "overview", render: (p) => <Reports {...p} /> },
@@ -25,7 +31,7 @@ const views: Record<
   ],
   WAITER: [{ label: "Bàn và ghi món", icon: "tables", render: (p) => <Service {...p} profile={p.profile} /> }],
   CHEF: [
-    { label: "Màn hình bếp", icon: "kitchen", render: (p) => <Kitchen {...p} /> },
+    { label: "Màn hình bếp", icon: "kitchen", render: (p) => <Kitchen {...p} kdsAlerts={p.kdsAlerts} /> },
     { label: "Kho bếp", icon: "inventory", render: (p) => <Inventory {...p} manage={false} /> },
   ],
   CASHIER: [{ label: "Thu ngân", icon: "cashier", render: (p) => <Cashier {...p} /> }],
@@ -140,10 +146,18 @@ function Workspace({
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [connected, setConnected] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcements, setAnnouncements] = useState<{ id: string; text: string; tone: "info" | "warning" }[]>([]);
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
+  const pushAnnouncement = useCallback((text: string, tone: "info" | "warning" = "info") => {
+    setAnnouncements((current) => {
+      if (current.some((item) => item.text === text && item.tone === tone)) return current;
+      return [...current.slice(-4), { id: `${Date.now()}-${Math.random()}`, text, tone }];
+    });
+  }, []);
   const action = useAction(reload);
   const role = session.user.role_code;
+  const kdsAlerts = useKdsAlerts();
+  const notifyIncomingOrder = kdsAlerts.notifyIncomingOrder;
   useEffect(() => {
     let active = true;
     const socket = io(apiOrigin || window.location.origin, {
@@ -168,9 +182,22 @@ function Workspace({
     ]) {
       socket.on(event, (item) => {
         if (role === "WAITER" && event === "DISH_COMPLETED_EVENT")
-          setAnnouncement(
-            `Bàn ${item.table_number} · ${item.item_name} đã xong`,
+          pushAnnouncement(`Bàn ${item.table_number} · ${item.item_name} đã xong`);
+        if (
+          role === "WAITER" &&
+          event === "MENU_UPDATED_EVENT" &&
+          item?.reason === "UNAVAILABLE_REPORTED" &&
+          item?.is_available === false &&
+          item?.name
+        )
+          pushAnnouncement(
+            item.cancelled_count
+              ? `Món ${item.name} đã hết · Đã hủy ${item.cancelled_count} món đang chờ`
+              : `Món ${item.name} đã hết`,
+            "warning",
           );
+        if (role === "CHEF" && event === "NEW_ORDER_EVENT" && item?.id)
+          notifyIncomingOrder(String(item.id));
         reload();
       });
     }
@@ -180,9 +207,10 @@ function Workspace({
     return () => {
       active = false;
       window.clearInterval(interval);
+      socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [session.token, reload, role]);
+  }, [session.token, reload, role, notifyIncomingOrder, pushAnnouncement]);
   const pages = views[role];
   const signOut=()=>void action.run(async()=>{await request('/auth/logout',{});logout();});
   const profile=<Panel title="Tài khoản của tôi">
@@ -224,9 +252,7 @@ function Workspace({
           <span className={connected ? 'connection online' : 'connection'} role="status"><span aria-hidden="true" className="connection-dot"/>{connected ? 'Đã kết nối' : 'Đang kết nối lại'}</span>
           <button type="button" className="secondary refresh-button" aria-label="Làm mới" title="Làm mới" onClick={reload}><Icon name="refresh"/><span className="sr-only">Làm mới</span></button>
         </div>
-        {role==='MANAGER' && <div className="topbar-date"><small>HÔM NAY</small><time>{new Intl.DateTimeFormat('vi-VN',{
-          weekday:'long',day:'2-digit',month:'2-digit',year:'numeric',timeZone:'Asia/Ho_Chi_Minh',
-        }).format(new Date())}</time></div>}
+        {role==='MANAGER' && <div className="topbar-date"><small>HÔM NAY</small><time>{dateOnly(new Date().toISOString())}</time></div>}
         <div className="account"><span className="account-avatar" aria-hidden="true">{avatar}</span>
           <span className="account-name"><strong>{session.user.full_name}</strong><small>{roles[role]}</small></span>
           {role!=='MANAGER' && <button type="button" className="secondary logout-button" disabled={action.busy} onClick={signOut}><Icon name="logout"/><span>Đăng xuất</span></button>}
@@ -236,8 +262,8 @@ function Workspace({
         {role!=='MANAGER' && navigation}
         <main>
           <Feedback error={action.error}/>
-          {announcement && <div className="notice" role="status">{announcement} <button className="secondary" onClick={()=>setAnnouncement('')}>Đóng</button></div>}
-          <div key={page}>{pages[page].render({refresh,reload,profile})}</div>
+          {announcements.map((item)=><div key={item.id} className={`notice ${item.tone === "warning" ? "warning" : ""}`} role="status">{item.text} <button type="button" className="secondary" onClick={()=>setAnnouncements((current)=>current.filter((entry)=>entry.id!==item.id))}>Đóng</button></div>)}
+          <div key={page}>{pages[page].render({refresh,reload,profile,kdsAlerts})}</div>
         </main>
       </div>
     </div>

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { dateOnly,timeOnly } from '../apps/web/src/date-time.js';
 import { keyboardGeometry } from '../apps/web/src/mobile-viewport.js';
 import { seedRestaurant } from './ui-fixtures.js';
 import { setupWebTest } from './web-support.js';
@@ -40,10 +41,9 @@ test('RH-04 review · điều hướng riêng theo tác vụ và tái sử dụn
     await ui.mount(f.sessions.waiter);await ui.waitFor(()=>ui.container.querySelectorAll('.table-card').length===6);
     await ui.click('Đặt bàn');await ui.click('Tạo đặt bàn');
     let booked:any[]=[];await ui.act(async()=>{booked=await ui.api('/reservations',200,f.sessions.waiter.token);});
-    const local=(value:string)=>new Date(Date.parse(value)+7*3_600_000).toISOString().slice(0,16);
     await ui.fill('Tên khách','Khách kiểm thử giữ form');await ui.fill('Điện thoại','0900000001');await ui.fill('Số khách','2');
-    await ui.fill('Bàn',f.tables[5].id);await ui.fill('Từ giờ Việt Nam',local(booked[0].starts_at));
-    await ui.fill('Đến giờ Việt Nam',local(booked[0].ends_at));await ui.fill('Ghi chú đặt bàn','Gần cửa sổ');
+    await ui.fill('Bàn',f.tables[5].id);await ui.fill('Ngày đặt bàn',dateOnly(booked[0].starts_at));await ui.fill('Từ giờ',timeOnly(booked[0].starts_at));
+    await ui.fill('Đến giờ',timeOnly(booked[0].ends_at));await ui.fill('Ghi chú đặt bàn','Gần cửa sổ');
     await ui.click('Lưu đặt bàn');await ui.waitFor(()=>!!ui.container.querySelector('[role="alert"]'));
     assert.equal(ui.field('Tên khách').value,'Khách kiểm thử giữ form');assert.equal(ui.field('Ghi chú đặt bàn').value,'Gần cửa sổ');
     await ui.fill('Bàn',f.tables[4].id);await ui.click('Lưu đặt bàn');

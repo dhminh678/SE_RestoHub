@@ -4,6 +4,72 @@ import test from 'node:test';
 import { seedRestaurant } from './ui-fixtures.js';
 import { setupWebTest } from './web-support.js';
 
+test('POS hiển thị voucher đã lưu khi tra cứu, hỗ trợ hóa đơn cũ và in từ nội dung đang mở', async (t) => {
+  const ui = await setupWebTest(t);
+  const f = await seedRestaurant(ui.api);
+  const token = f.sessions.cashier.token;
+  const now = Date.now();
+  await ui.api('/vouchers', 201, f.sessions.manager.token, {
+    code: 'SALE10', discount_type: 'PERCENT', discount_value: '10',
+    valid_from: new Date(now - 3600_000).toISOString(),
+    valid_until: new Date(now + 3600_000).toISOString(),
+  });
+  const visit = f.visits[0];
+  const quote = await ui.api(`/visits/${visit.id}/invoice-preview`, 200, token, { voucher: 'SALE10' });
+  const paid = await ui.api(`/visits/${visit.id}/checkout`, 201, token, {
+    voucher: 'SALE10', quote_key: quote.quote_key, request_id: randomUUID(),
+    payment_method: 'CASH', cash_received: '200000', confirm_pending: true,
+  });
+
+  for (const scenario of [
+    { invoice: paid, legacy: false, expectedVoucher: 'SALE10' },
+    { invoice: f.invoice, legacy: false, expectedVoucher: null },
+    { invoice: f.invoice, legacy: true, expectedVoucher: null },
+  ]) {
+    await ui.mount(f.sessions.cashier, async (request) => {
+      const response = await request.next();
+      if (scenario.legacy && request.url.pathname === `/api/invoices/${scenario.invoice.id}`) {
+        const body = await response.json();
+        delete body.voucher_code;
+        return new Response(JSON.stringify(body), { status: response.status });
+      }
+      return response;
+    });
+    await ui.waitFor(() => ui.container.querySelector('.connection.online') !== null);
+    await ui.click('Tra cứu hóa đơn');
+    await ui.fill('Mã hóa đơn', scenario.invoice.code);
+    await ui.click('Tra cứu');
+    await ui.waitFor(() => {
+      const rows = ui.container.querySelectorAll('tbody tr');
+      return rows.length === 1 && rows[0].textContent?.includes(scenario.invoice.code) === true;
+    });
+    await ui.click('Xem hóa đơn');
+    await ui.waitFor(() => ui.container.querySelector('.invoice-receipt h2')?.textContent === scenario.invoice.code);
+    const receipt = ui.container.querySelector('.invoice-receipt')!;
+    const voucher = receipt.querySelector('.invoice-voucher');
+    if (scenario.expectedVoucher) {
+      assert.equal(voucher?.textContent, `Mã giảm giá: ${scenario.expectedVoucher}`);
+    } else {
+      assert.equal(voucher, null);
+    }
+    const beforePrint = receipt.textContent;
+    const requestsBeforePrint = ui.requests.length;
+    let printCalls = 0;
+    ui.window.print = () => { printCalls++; };
+    ui.intercept(async () => { throw new TypeError('Simulated offline'); });
+    await ui.click('In hóa đơn');
+    assert.equal(printCalls, 1);
+    assert.equal(ui.requests.length, requestsBeforePrint);
+    assert.equal(receipt.textContent, beforePrint);
+    ui.intercept(undefined);
+    await ui.act(async () => {
+      assert.deepEqual(await ui.api(`/invoices/${scenario.invoice.id}`, 200, token), scenario.invoice);
+      const saved = await ui.db.query('SELECT id, status FROM invoices WHERE visit_id = $1', [scenario.invoice.visit_id]);
+      assert.deepEqual(saved.rows, [{ id: scenario.invoice.id, status: 'PAID' }]);
+    });
+  }
+});
+
 test('POS giữ bàn đang thanh toán khi request chưa trả về, rồi mở đúng hóa đơn và cho chọn bàn khác',async(t)=>{
   const ui=await setupWebTest(t);
   const f=await seedRestaurant(ui.api);

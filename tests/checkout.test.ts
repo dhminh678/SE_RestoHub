@@ -131,17 +131,20 @@ test('Checkout · xác nhận thanh toán, kiểm tra quote_key, confirm_pending
     confirm_pending: true,
   });
 
-  const finalQuote = await api(`/visits/${visit.id}/invoice-preview`, 200, cashierToken, {});
+  const discount = { discount_amount: '10000' };
+  const finalQuote = await api(`/visits/${visit.id}/invoice-preview`, 200, cashierToken, discount);
   assert.equal(finalQuote.pending, false);
 
   const checkoutBody = {
+    ...discount,
     quote_key: finalQuote.quote_key,
     request_id: randomUUID(),
     payment_method: 'CASH',
     cash_received: '150000',
   };
   const paid = await api(`/visits/${visit.id}/checkout`, 201, cashierToken, checkoutBody);
-  assert.equal(paid.total_amount, '100000');
+  assert.equal(paid.discount_amount, '10000');
+  assert.equal(paid.total_amount, '90000');
 
   // Idempotency khi gửi lại y hệt -> 200; khác request_id hoặc khác số tiền -> 409
   assert.equal((await api(`/visits/${visit.id}/checkout`, 200, cashierToken, checkoutBody)).id, paid.id);
@@ -157,7 +160,12 @@ test('Checkout · xác nhận thanh toán, kiểm tra quote_key, confirm_pending
 
   const list = await api(`/invoices?code=${paid.code.toLowerCase()}`, 200, cashierToken);
   assert.equal(list.length, 1);
-  assert.equal((await api(`/invoices/${paid.id}`, 200, cashierToken)).code, paid.code);
+  // Every reprint reads the same stored receipt and does not change the visit.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    assert.deepEqual(await api(`/invoices/${paid.id}`, 200, cashierToken), paid);
+  }
+  assert.deepEqual((await db.query('SELECT id, status FROM invoices WHERE visit_id = $1', [visit.id])).rows,
+    [{ id: paid.id, status: 'PAID' }]);
   await api('/invoices', 403, waiterToken);
 });
 
@@ -276,10 +284,12 @@ test('Checkout · quản lý danh sách voucher, phân quyền và áp dụng t�
   });
   assert.equal(paid.discount_amount, '15000');
   assert.equal(paid.total_amount, '85000');
+  assert.equal(paid.voucher_code, 'VIP15');
 
   // Ngừng kích hoạt voucher sau thanh toán không làm thay đổi hóa đơn đã chốt
   await db.query('UPDATE vouchers SET is_active = false WHERE id = $1', [percent.id]);
   const stored = await api(`/invoices/${paid.id}`, 200, cashierToken);
   assert.equal(stored.discount_amount, '15000');
   assert.equal(stored.total_amount, '85000');
+  assert.equal(stored.voucher_code, 'VIP15');
 });
