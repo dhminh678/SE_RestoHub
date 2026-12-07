@@ -96,7 +96,7 @@ function createDefaultStore(): MenuImageStore {
   if (supabaseUrl && serviceKey) {
     return async ({ buffer, contentType, filename }) => {
       const encodedBucket = encodeURIComponent(bucket);
-      const objectPath = encodeURIComponent(filename);
+      const objectPath = filename.split('/').map(encodeURIComponent).join('/');
       let response: globalThis.Response;
       try {
         response = await fetch(`${supabaseUrl}/storage/v1/object/${encodedBucket}/${objectPath}`, {
@@ -122,32 +122,39 @@ function createDefaultStore(): MenuImageStore {
   }
 
   return async ({ buffer, filename, req }) => {
-    await mkdir(LOCAL_MENU_UPLOAD_DIR, { recursive: true });
-    await writeFile(path.join(LOCAL_MENU_UPLOAD_DIR, filename), buffer);
+    const targetPath = path.join(LOCAL_MENU_UPLOAD_DIR, filename);
+    await mkdir(path.dirname(targetPath), { recursive: true });
+    await writeFile(targetPath, buffer);
     const host = req.get('host');
     if (!host) throw new HttpError(400, 'Không xác định được địa chỉ máy chủ');
-    return `${req.protocol}://${host}/uploads/menu/${filename}`;
+    const publicPath = filename.split('/').map(encodeURIComponent).join('/');
+    return `${req.protocol}://${host}/uploads/menu/${publicPath}`;
   };
 }
 
-/**
- * Registers `POST /menu-images` for manager-only menu dish image upload and compression.
- */
-export function menuUploadRoutes(customStore?: MenuImageStore) {
-  const router = Router();
-
-  router.post('/menu-images', permit('MANAGER'), handleUploadMiddleware, async (req, res) => {
+function createUploadHandler(prefix: string, customStore?: MenuImageStore) {
+  return async (req: Request, res: Response) => {
     if (!req.file?.buffer?.length) {
       throw new HttpError(400, 'Vui lòng chọn tệp ảnh');
     }
 
     const { buffer, contentType, ext } = await compressMenuImage(req.file.buffer);
-    const filename = `${randomUUID()}.${ext}`;
+    const filename = `${prefix}${randomUUID()}.${ext}`;
     const store = customStore ?? createDefaultStore();
     const imageUrl = await store({ buffer, contentType, filename, req });
 
     res.status(201).json({ image_url: imageUrl });
-  });
+  };
+}
+
+/**
+ * Registers `POST /menu-images` and `POST /ingredient-images` for manager-only image upload and compression.
+ */
+export function menuUploadRoutes(customStore?: MenuImageStore) {
+  const router = Router();
+
+  router.post('/menu-images', permit('MANAGER'), handleUploadMiddleware, createUploadHandler('', customStore));
+  router.post('/ingredient-images', permit('MANAGER'), handleUploadMiddleware, createUploadHandler('ingredients/', customStore));
 
   return router;
 }

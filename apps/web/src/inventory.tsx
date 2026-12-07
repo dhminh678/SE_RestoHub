@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { dateTime, request, useData } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { dateTime, request, uploadIngredientImage, useData } from './api';
 import type { Ingredient, StockLine, StockMove } from './types';
 import { DataState, Feedback, Field, FilterChips, formValues, Grid, Panel, useAction, type ScreenProps } from './ui';
 
@@ -11,15 +11,66 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
   const [lowOnly,setLowOnly]=useState(false);
   const [edit,setEdit]=useState<Ingredient | null>(null);
   const [editorOpen,setEditorOpen]=useState(false);
+  const [imageUrl,setImageUrl]=useState('');
+  const [localPreview,setLocalPreview]=useState<string | null>(null);
+  const [uploading,setUploading]=useState(false);
+  const [uploadError,setUploadError]=useState<string | null>(null);
+  const uploadSeq=useRef(0);
   const [actual,setActual]=useState<Record<string,string>>({});
   const action=useAction(reload);
+
+  useEffect(() => () => { if (localPreview) URL.revokeObjectURL(localPreview); }, [localPreview]);
+
+  const selectForEdit = (item: Ingredient | null, open = false) => {
+    uploadSeq.current += 1;
+    setEdit(item);
+    setEditorOpen(open);
+    setImageUrl(item?.image_url ?? '');
+    setLocalPreview(null);
+    setUploading(false);
+    setUploadError(null);
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    const seq = ++uploadSeq.current;
+    const preview = URL.createObjectURL(file);
+    setLocalPreview(preview);
+    setUploading(true);
+    setUploadError(null);
+    try {
+      const uploaded = await uploadIngredientImage(file);
+      if (uploadSeq.current !== seq) return;
+      setImageUrl(uploaded.image_url);
+      setLocalPreview(null);
+    } catch (err) {
+      if (uploadSeq.current !== seq) return;
+      setLocalPreview(null);
+      setUploadError(err instanceof Error ? err.message : 'Không thể tải ảnh lên');
+    } finally {
+      if (uploadSeq.current === seq) setUploading(false);
+      input.value = '';
+    }
+  };
+
+  const removeImage = () => {
+    uploadSeq.current += 1;
+    setImageUrl('');
+    setLocalPreview(null);
+    setUploading(false);
+    setUploadError(null);
+  };
+
+  const previewSrc = localPreview || imageUrl.trim() || null;
   const ingredients=data?.value ?? [];
   const filtered=ingredients.filter((item)=>(!lowOnly || item.low_stock) &&
     `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(term.toLocaleLowerCase('vi')));
   const lowCount=ingredients.filter((item)=>item.low_stock).length;
   return <>
     <Panel className="inventory-panel" title={manage ? 'Quản lý nguyên liệu' : 'Kho bếp'} description="Theo dõi tồn kho và lịch sử nhập xuất.">
-      <FilterChips label="Khu vực kho" value={tab} change={setTab} items={[
+      <FilterChips label="Khu vực kho" value={tab} change={(next)=>{setTab(next);if(next!=='stock')selectForEdit(null,false);}} items={[
         {value:'stock',label:'Tồn kho'},...(manage ? [{value:'receipts',label:'Phiếu nhập'}] : []),{value:'issues',label:'Phiếu xuất'},
       ]}/>
       <Feedback busy={action.busy} error={action.error} message={action.message}/>
@@ -27,7 +78,7 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
         <div className="inventory-toolbar">
           <Field label="Tìm nguyên liệu"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Tên hoặc mã nguyên liệu…"/></Field>
           <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e)=>setLowOnly(e.target.checked)}/> Chỉ nguyên liệu sắp hết</label>
-          {manage && <button type="button" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(true);}}>Thêm nguyên liệu</button>}
+          {manage && <button type="button" disabled={action.busy} onClick={()=>selectForEdit(null,true)}>Thêm nguyên liệu</button>}
         </div>
         <div className="inventory-summary">
           <div><small>TỔNG NGUYÊN LIỆU</small><strong>{data?.value ? ingredients.length : '—'}</strong></div>
@@ -38,11 +89,13 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
           columns={['Mã','Tên nguyên liệu','Đơn vị tính','Tồn kho','Đơn giá','Trạng thái',...(manage ? [''] : [])]}
           rows={filtered.map((item)=>[
             <span className="ingredient-code">{item.code}</span>,
-            <div className="ingredient-name"><span className="ingredient-thumbnail" aria-hidden="true">{item.name.slice(0,1)}</span><strong>{item.name}</strong></div>,
+            <div className="ingredient-name"><span className="ingredient-thumbnail"><span aria-hidden="true">{item.name.slice(0,1)}</span>
+              {item.image_url && <img key={item.image_url} src={item.image_url} alt={item.name} loading="lazy" onError={(e)=>{e.currentTarget.hidden=true;}}/>}
+            </span><strong>{item.name}</strong></div>,
             item.unit,<strong>{item.stock_qty}</strong>,<span className="muted" title="API chưa cung cấp giá vốn">—</span>,
             <span className={`tag ${item.low_stock ? 'warning' : 'available'}`}>● {item.low_stock ? 'Sắp hết' : 'Ổn định'}</span>,
             ...(manage ? [<button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
-              onClick={()=>{setEdit(item);setEditorOpen(true);}}>Sửa</button>] : []),
+              onClick={()=>selectForEdit(item,true)}>Sửa</button>] : []),
           ])}/>
         {manage && <details className="stock-count" onToggle={(event)=>setCountOpened(event.currentTarget.open)}><summary>Kiểm kê và ngưỡng an toàn</summary>
           {countOpened && <Grid columns={['Nguyên liệu','Ngưỡng an toàn','Thực đếm','Chênh lệch']} rows={filtered.map((item)=>[
@@ -51,20 +104,34 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
             actual[item.id] && Number(actual[item.id])>=0 ? (Number(actual[item.id])-Number(item.stock_qty)).toFixed(3) : '—',
           ])}/>}
         </details>}
-        {manage && editorOpen && <form key={edit?.id ?? 'new'} className="fields ingredient-editor" aria-busy={action.busy} onSubmit={(e)=>{
-          e.preventDefault();const form=e.currentTarget;const body=formValues(form);
-          void action.run(async()=>{
-            await request(edit ? `/ingredients/${edit.id}` : '/ingredients',body,edit ? 'PATCH' : 'POST');
-            setEdit(null);setEditorOpen(false);
-          });
-        }}>
-          <Field label="Mã nguyên liệu"><input name="code" defaultValue={edit?.code} required/></Field>
-          <Field label="Tên nguyên liệu"><input name="name" defaultValue={edit?.name} required/></Field>
-          <Field label="Đơn vị tính"><input name="unit" defaultValue={edit?.unit} required/></Field>
-          <Field label="Ngưỡng an toàn"><input name="safety_qty" type="number" min="0" step=".001" defaultValue={edit?.safety_qty ?? '0'} required/></Field>
-          <button disabled={action.busy}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu nguyên liệu' : 'Thêm nguyên liệu'}</button>
-          <button type="button" className="secondary" disabled={action.busy} onClick={()=>{setEdit(null);setEditorOpen(false);}}>Đóng</button>
-        </form>}
+        {manage && editorOpen && <>
+          <form key={edit?.id ?? 'new'} className="fields ingredient-editor" aria-busy={action.busy || uploading} onSubmit={(e)=>{
+            e.preventDefault();const form=e.currentTarget;const body=formValues(form);
+            setUploadError(null);
+            void action.run(async()=>{
+              await request(edit ? `/ingredients/${edit.id}` : '/ingredients',
+                {...body,image_url:imageUrl.trim() || null},edit ? 'PATCH' : 'POST');
+              selectForEdit(null,false);
+            });
+          }}>
+            <Field label="Mã nguyên liệu"><input name="code" defaultValue={edit?.code} required/></Field>
+            <Field label="Tên nguyên liệu"><input name="name" defaultValue={edit?.name} required/></Field>
+            <Field label="Đơn vị tính"><input name="unit" defaultValue={edit?.unit} required/></Field>
+            <Field label="Ngưỡng an toàn"><input name="safety_qty" type="number" min="0" step=".001" defaultValue={edit?.safety_qty ?? '0'} required/></Field>
+            <Field label="Chọn ảnh nguyên liệu">
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
+            </Field>
+            <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>{setImageUrl(e.target.value);setUploadError(null);}} disabled={uploading} maxLength={2048}/></Field>
+            {previewSrc && <div className="ingredient-preview-group">
+              <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh nguyên liệu"/>
+              <button type="button" className="secondary" disabled={action.busy || uploading} onClick={removeImage}>Gỡ ảnh</button>
+            </div>}
+            {uploading && <span className="muted">Đang tải ảnh lên...</span>}
+            <button disabled={action.busy || uploading}>{action.busy ? 'Đang lưu…' : edit ? 'Lưu nguyên liệu' : 'Thêm nguyên liệu'}</button>
+            <button type="button" className="secondary" disabled={action.busy} onClick={()=>selectForEdit(null,false)}>Đóng</button>
+          </form>
+          <Feedback error={uploadError ?? undefined}/>
+        </>}
       </>}
       {tab!=='stock' && <DataState source={data} retry={reload}/>}
     </Panel>

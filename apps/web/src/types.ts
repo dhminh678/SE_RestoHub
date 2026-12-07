@@ -80,6 +80,7 @@ export type Ingredient = {
   stock_qty: string;
   safety_qty: string;
   low_stock: boolean;
+  image_url: string | null;
 };
 export type StockLine = { ingredient_id: string; quantity: string; unit_cost: string; key: number };
 export type StockMove = {

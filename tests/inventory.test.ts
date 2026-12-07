@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { readdir, readFile, unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { test } from 'node:test';
+import { PGlite } from '@electric-sql/pglite';
+import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
+import sharp from 'sharp';
+import { HttpError } from '../apps/api/src/http.js';
+import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
 import { setupTestApp } from './support.js';
 
 test('Inventory · danh mục nguyên liệu, cảnh báo tồn thấp và khóa đơn vị tính', async (t) => {
@@ -107,4 +114,211 @@ test('Inventory · nhập kho, xuất kho nguyên tử (rollback khi vượt t�
   assert.equal(Number(stock[0].stock_qty), 3.25);
   assert.equal(Number(stock[1].stock_qty), 0.5);
   assert.equal((await api('/stock-receipts', 200, chefToken))[0].items.length, 2);
+});
+
+test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/, phân quyền và lưu/thay/gỡ URL', async (t) => {
+  const { api, base, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const chefToken = await login('chef');
+  const cashierToken = await login('cashier');
+
+  const upload = async (token: string | undefined, file?: { data: Uint8Array; name: string; type: string }) => {
+    const form = new FormData();
+    if (file) form.append('image', new Blob([new Uint8Array(file.data)], { type: file.type }), file.name);
+    return fetch(`${base}/api/ingredient-images`, {
+      method: 'POST',
+      body: form,
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+  };
+
+  const validPng = await sharp({
+    create: { width: 1800, height: 1200, channels: 3, background: { r: 60, g: 150, b: 90 } },
+  }).png().toBuffer();
+
+  // Chưa đăng nhập -> 401; vai trò khác Quản lý -> 403
+  assert.equal((await upload(undefined, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 401);
+  assert.equal((await upload(waiterToken, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 403);
+  assert.equal((await upload(chefToken, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 403);
+  assert.equal((await upload(cashierToken, { data: validPng, name: 'onion.png', type: 'image/png' })).status, 403);
+
+  // Thiếu file, sai định dạng hoặc URL ảnh không hợp lệ -> 400
+  assert.equal((await upload(managerToken)).status, 400);
+  const fakeRes = await upload(managerToken, {
+    data: Buffer.from('not an image'),
+    name: 'fake.jpg',
+    type: 'image/jpeg',
+  });
+  assert.equal(fakeRes.status, 400);
+
+  // Upload hợp lệ -> nén WebP <= 2 MB, lưu vào thư mục ingredients/ và mở lại được qua URL
+  const okRes = await upload(managerToken, { data: validPng, name: 'onion.png', type: 'image/png' });
+  assert.equal(okRes.status, 201);
+  const { image_url: uploadedUrl } = (await okRes.json()) as { image_url: string };
+  assert.match(uploadedUrl, new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/uploads/menu/ingredients/[0-9a-f-]+\\.webp$`));
+
+  const localRelative = new URL(uploadedUrl).pathname.replace(/^\/uploads\/menu\//, '');
+  t.after(() => unlink(path.join(LOCAL_MENU_UPLOAD_DIR, localRelative)).catch(() => undefined));
+
+  const fetched = await fetch(uploadedUrl);
+  assert.equal(fetched.status, 200);
+  assert.equal(fetched.headers.get('content-type'), 'image/webp');
+  const bytes = new Uint8Array(await fetched.arrayBuffer());
+  assert.ok(bytes.byteLength > 0 && bytes.byteLength <= 2 * 1024 * 1024);
+
+  // URL ảnh không hợp lệ trên POST / PATCH ingredients bị từ chối 400
+  await api('/ingredients', 400, managerToken, {
+    code: 'BAD1',
+    name: 'Ảnh sai định dạng',
+    unit: 'kg',
+    image_url: 'ftp://example.com/bad.webp',
+  });
+
+  // Tạo mới kèm ảnh, sửa trường khác không gửi image_url vẫn giữ ảnh, thay ảnh và gỡ ảnh (null)
+  const created = await api('/ingredients', 201, managerToken, {
+    code: 'NL10',
+    name: 'Hành tím',
+    unit: 'kg',
+    safety_qty: '2',
+    image_url: uploadedUrl,
+  });
+  assert.equal(created.image_url, uploadedUrl);
+
+  const chefList1 = await api<any[]>('/ingredients', 200, chefToken);
+  assert.equal(chefList1.find((item) => item.id === created.id).image_url, uploadedUrl);
+
+  const kept = await api(`/ingredients/${created.id}`, 200, managerToken, { name: 'Hành tím Lý Sơn' }, 'PATCH');
+  assert.equal(kept.image_url, uploadedUrl);
+
+  const secondUrl = 'https://cdn.example.com/menu-images/ingredients/hanh-tim-moi.webp';
+  const replaced = await api(`/ingredients/${created.id}`, 200, managerToken, { image_url: secondUrl }, 'PATCH');
+  assert.equal(replaced.image_url, secondUrl);
+
+  const removed = await api(`/ingredients/${created.id}`, 200, managerToken, { image_url: null }, 'PATCH');
+  assert.equal(removed.image_url, null);
+  const chefList2 = await api<any[]>('/ingredients', 200, chefToken);
+  assert.equal(chefList2.find((item) => item.id === created.id).image_url, null);
+});
+
+test('Inventory · dùng chung bucket Supabase Storage theo thư mục ingredients/ và xử lý lỗi cấu hình/storage', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET,
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const storedPaths: string[] = [];
+  const { api, base, login } = await setupTestApp(t, {
+    menuImageStore: async ({ buffer, contentType, filename }) => {
+      storedPaths.push(filename);
+      if (filename === 'force-fail') throw new HttpError(502, 'Không thể lưu ảnh lên máy chủ lưu trữ');
+      assert.equal(contentType, 'image/webp');
+      assert.ok(buffer.length > 0 && buffer.length <= 2 * 1024 * 1024);
+      return `https://cdn.example.com/menu-images/${filename}`;
+    },
+  });
+  const managerToken = await login('manager');
+
+  const png = await sharp({
+    create: { width: 320, height: 240, channels: 3, background: { r: 90, g: 130, b: 180 } },
+  }).png().toBuffer();
+
+  const uploadTo = async (endpoint: string) => {
+    const form = new FormData();
+    form.append('image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'sample.png');
+    return fetch(`${base}/api${endpoint}`, {
+      method: 'POST',
+      body: form,
+      headers: { Authorization: `Bearer ${managerToken}` },
+    });
+  };
+
+  // Kiểm tra tiền tố thư mục tách biệt giữa món ăn và nguyên liệu trong cùng bucket
+  const menuRes = await uploadTo('/menu-images');
+  const ingRes = await uploadTo('/ingredient-images');
+  assert.equal(menuRes.status, 201);
+  assert.equal(ingRes.status, 201);
+  const menuBody = (await menuRes.json()) as { image_url: string };
+  const ingBody = (await ingRes.json()) as { image_url: string };
+  assert.match(storedPaths[0], /^[0-9a-f-]+\.webp$/);
+  assert.match(storedPaths[1], /^ingredients\/[0-9a-f-]+\.webp$/);
+  assert.notEqual(menuBody.image_url, ingBody.image_url);
+
+  // Kiểm tra createDefaultStore khi cấu hình Supabase đặt đúng đường dẫn bucket/ingredients/ (không encode '/' thành '%2F')
+  const prodApp = await setupTestApp(t);
+  const prodManager = await prodApp.login('manager');
+  const uploadedSupabaseUrls: string[] = [];
+  process.env.NODE_ENV = 'production';
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
+  process.env.SUPABASE_STORAGE_BUCKET = 'menu-images';
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith('https://example.supabase.co/')) {
+      uploadedSupabaseUrls.push(url);
+      return new Response(null, { status: 200 });
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
+  const supaForm = new FormData();
+  supaForm.append('image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'supa.png');
+  const supaRes = await originalFetch(`${prodApp.base}/api/ingredient-images`, {
+    method: 'POST',
+    body: supaForm,
+    headers: { Authorization: `Bearer ${prodManager}` },
+  });
+  assert.equal(supaRes.status, 201);
+  const supaJson = (await supaRes.json()) as { image_url: string };
+  assert.equal(uploadedSupabaseUrls.length, 1);
+  assert.match(uploadedSupabaseUrls[0], /^https:\/\/example\.supabase\.co\/storage\/v1\/object\/menu-images\/ingredients\/[0-9a-f-]+\.webp$/);
+  assert.match(supaJson.image_url, /^https:\/\/example\.supabase\.co\/storage\/v1\/object\/public\/menu-images\/ingredients\/[0-9a-f-]+\.webp$/);
+
+  // Khi thiếu cấu hình Supabase ở production -> 503 và không ghi file local
+  const ingredientsDir = path.join(LOCAL_MENU_UPLOAD_DIR, 'ingredients');
+  const countLocal = async () => {
+    try {
+      return (await readdir(ingredientsDir)).length;
+    } catch {
+      return 0;
+    }
+  };
+  const beforeLocal = await countLocal();
+  delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const missingKeyForm = new FormData();
+  missingKeyForm.append('image', new Blob([new Uint8Array(png)], { type: 'image/png' }), 'fail.png');
+  const missingKeyRes = await originalFetch(`${prodApp.base}/api/ingredient-images`, {
+    method: 'POST',
+    body: missingKeyForm,
+    headers: { Authorization: `Bearer ${prodManager}` },
+  });
+  assert.equal(missingKeyRes.status, 503);
+  assert.equal(await countLocal(), beforeLocal);
+  assert.equal((await api('/ingredients', 200, managerToken)).length, 0);
+});
+
+test('Inventory · nâng cấp migration từ 001 sang 002 giữ nguyên nguyên liệu cũ', async (t) => {
+  const database = await PGlite.create({ extensions: { btree_gist }, parsers: { 20: String, 1700: String } });
+  t.after(() => database.close());
+
+  await database.exec(await readFile(new URL('../db/migrations/001_initial.sql', import.meta.url), 'utf8'));
+  await database.query(
+    "INSERT INTO ingredients(code, name, unit, stock_qty, safety_qty) VALUES('OLD1', 'Hành lá', 'kg', 3.500, 1.000)",
+  );
+  const before = (await database.query<Record<string, unknown>>('SELECT * FROM ingredients WHERE code = $1', ['OLD1'])).rows[0];
+
+  await database.exec(await readFile(new URL('../db/migrations/002_ingredient_images.sql', import.meta.url), 'utf8'));
+  const after = (await database.query<Record<string, unknown>>('SELECT * FROM ingredients WHERE code = $1', ['OLD1'])).rows[0];
+  assert.deepEqual(after, { ...before, image_url: null });
 });
