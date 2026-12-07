@@ -97,7 +97,7 @@ test('Catalog · concurrent create/move/delete keeps active items out of deleted
 test('Catalog UI · category editing/deletion, confirmation and waiter cart survives deleted dish',async t=>{
   const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);
   await ui.mount(f.sessions.manager);await ui.click('Thực đơn');
-  await ui.waitFor(()=>!!ui.container.querySelector('.menu-card'));
+  await ui.waitFor(()=>!!ui.container.querySelector('.menu-card') && !!ui.container.querySelector('[aria-label="Sửa nhóm Món chính"]'));
   await ui.act(async()=>{ui.container.querySelector<HTMLDetailsElement>('.category-management')!.open=true;});
   const clickNamed=async(name:string)=>{const button=ui.container.querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`);assert.ok(button);await ui.act(async()=>button.click());};
   await clickNamed('Sửa nhóm Món chính');await ui.fill('Tên nhóm món','Đồ uống');await ui.click('Lưu nhóm');

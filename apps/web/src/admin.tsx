@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { currency, request, uploadMenuImage, useData } from './api';
 import { calendarDate, parseDate } from './date-time';
 import { Icon, type IconName } from './icons';
@@ -37,6 +37,32 @@ export function Staff({refresh,reload}:ScreenProps) {
       <button className="secondary" onClick={()=>setEdit(user)}>Sửa</button>,
     ])}/>
   </Panel>;
+}
+
+function MenuEditor({modal,title,busy,onClose,children}: {
+  modal:boolean; title:string; busy:boolean; onClose:()=>void; children:ReactNode;
+}) {
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    if (!modal || !dialog) return;
+    const opener=document.activeElement as HTMLElement | null;
+    const previousOverflow=document.body.style.overflow;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('input[name="name"]')?.focus({preventScroll:true});
+    document.body.style.overflow='hidden';
+    return ()=>{
+      if (dialog.open) dialog.close();
+      document.body.style.overflow=previousOverflow;
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+  },[modal]);
+  const content=<Panel title={title}>{children}</Panel>;
+  if (!modal) return content;
+  return <dialog ref={dialogRef} className="menu-editor-dialog" aria-label={title} aria-modal="true" onCancel={event=>{
+    event.preventDefault();
+    if (!busy) onClose();
+  }}>{content}</dialog>;
 }
 
 export function MenuAdmin({refresh,reload}:ScreenProps) {
@@ -149,7 +175,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         </div>
       </article>)}</div>
     </Panel>
-    {editorOpen && <Panel title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'}>
+    {editorOpen && <MenuEditor modal={!!edit} title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'} busy={action.busy || uploading} onClose={()=>selectForEdit(null,false)}>
       <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy || uploading} onSubmit={(e)=>{
         e.preventDefault();const form=e.currentTarget;const body=formValues(form);
         void action.run(async()=>{
@@ -167,7 +193,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         <Field label="Chọn ảnh món">
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
         </Field>
-        <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading} maxLength={2048}/></Field>
+        {edit && <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading} maxLength={2048}/></Field>}
         {previewSrc && <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>}
         {uploading && <span className="muted">Đang tải ảnh lên...</span>}
         <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
@@ -175,7 +201,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         <button type="button" className="secondary" disabled={action.busy || uploading} onClick={()=>selectForEdit(null,false)}>Đóng</button>
       </form>
       <Feedback error={uploadError ?? action.error}/>
-    </Panel>}
+    </MenuEditor>}
   </>;
 }
 

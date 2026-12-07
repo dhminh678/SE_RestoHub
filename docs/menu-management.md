@@ -6,6 +6,8 @@
 
 Bấm **Xóa nhóm** và xác nhận để xóa nhóm trống. Nếu nhóm còn món chưa bị xóa, hệ thống yêu cầu chuyển món sang nhóm khác hoặc xóa các món trước. Món ngừng phục vụ vẫn được tính là món còn trong nhóm.
 
+Bấm **Sửa** trên thẻ món để mở hộp thoại chỉnh sửa ngay trên màn hình. Hộp thoại giữ thông tin đã nhập khi lưu lỗi, khóa đóng trong lúc lưu/tải ảnh và hỗ trợ Escape để đóng khi đang rảnh. Sau khi đóng, con trỏ trở lại nút Sửa. Khi thêm món mới, dùng **Chọn ảnh món** để tải ảnh, URL ảnh được ứng dụng tự lưu.
+
 Bấm **Xóa món** trên thẻ món và xác nhận. Món được ẩn khỏi thực đơn. Đơn đã gửi bếp tiếp tục xử lý và thanh toán theo dữ liệu đã lưu. Hóa đơn, chi tiết món và doanh thu lịch sử giữ nguyên.
 
 Phiếu đang soạn giữ nguyên các dòng món. Khi nhận cập nhật thực đơn có món bị xóa/ngừng phục vụ, Phục vụ thấy tên món cần bỏ và nút **Gửi bếp** bị khóa. Bấm **Bỏ** ở món đó rồi gửi các món còn lại. Nếu API nhận request gọi món cũ trước khi giao diện cập nhật, API trả lỗi và giao diện giữ phiếu để sửa.
@@ -61,7 +63,7 @@ Bộ test mặc định dùng PGlite. Để chạy cùng các kịch bản với
 
 ## Kết quả bản bàn giao
 
-- Kiểm tra kiểu TypeScript, build và 78 kiểm thử tự động đạt với PGlite.
+- Kiểm tra kiểu TypeScript, build và 79 kiểm thử tự động đạt với PGlite.
 - Kiểm tra Chromium headless qua API thật với Quản lý `1440×900`, Phục vụ `390×844`, Bếp `1024×768` đã đạt. Luồng gồm đổi tên nhóm, hủy/xác nhận xóa nhóm trống, chặn xóa nhóm còn món, xóa món khi Phục vụ đang soạn phiếu, đồng bộ Socket.IO, bỏ dòng bị xóa và gửi các dòng còn lại. Bếp tiếp tục chế biến món đã gửi dù món bị xóa khỏi thực đơn.
 - PostgreSQL 16 có thể kiểm tra qua `TEST_DATABASE_URL` hoặc CI. Kết quả cục bộ trên không phải kết quả CI của patch mới.
 

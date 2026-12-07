@@ -593,3 +593,20 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
   .revenue-chart .chart-date-label { font-size: 24px; }
   .revenue-chart .chart-date-label:not(.chart-date-compact) { display: none; }
 }
+
+.menu-editor-dialog {
+  width: min(720px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--card-radius);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 24px 80px #0f172a40;
+}
+.menu-editor-dialog::backdrop { background: #0f172a80; }
+.menu-editor-dialog > .panel { margin: 0; border: 0; }
+.menu-editor-dialog .fields > label:not(.check) { flex-basis: calc(50% - 7px); min-width: 0; }
+@media (max-width: 600px) {
+  .menu-editor-dialog .fields > label:not(.check) { flex-basis: 100%; }
+}
