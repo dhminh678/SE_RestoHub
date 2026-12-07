@@ -14,6 +14,8 @@ test('Menu editor · modal edit, retained errors, Escape and create without manu
   assert.equal(ui.window.document.body.style.overflow,'hidden');
   assert.equal(ui.window.document.activeElement,dialog.querySelector('input[name="name"]'));
   assert.equal(ui.field('Tên món').value,f.dish.name);
+  assert.equal(dialog.querySelector('input[name="image_url"]'),null);
+  assert.ok(dialog.querySelector('input[type="file"]'));
   await ui.fill('Tên món','Mì cay đổi tên');
   ui.intercept(async request=>request.url.pathname===`/api/menu-items/${f.dish.id}` && request.init?.method==='PATCH'
     ? new Response(JSON.stringify({error:'Lỗi lưu kiểm thử'}),{status:409,headers:{'Content-Type':'application/json'}}) : request.next());

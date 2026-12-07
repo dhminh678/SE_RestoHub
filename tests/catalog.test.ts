@@ -455,12 +455,8 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   );
   editButton.click();
 
-  const urlInput = await waitFor(() => {
-    const el = container.querySelector('input[name="image_url"]') as HTMLInputElement | null;
-    return el?.value === oldUrl ? el : null;
-  });
-  assert.equal(urlInput.value, oldUrl);
-  assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
+  await waitFor(() => container.querySelector<HTMLImageElement>('img.menu-preview')?.src === oldUrl);
+  assert.equal(container.querySelector('input[name="image_url"]'), null);
 
   // Chọn ảnh mới -> upload thất bại (502)
   const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
@@ -475,7 +471,7 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
     return text.includes('Không thể lưu ảnh lên máy chủ lưu trữ') ? text : null;
   });
   assert.match(alertText, /Không thể lưu ảnh lên máy chủ lưu trữ/);
-  assert.equal(urlInput.value, oldUrl);
+  assert.equal(container.querySelector('input[name="image_url"]'), null);
   assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
 
   // Người dùng vẫn lưu được món bằng URL ảnh cũ

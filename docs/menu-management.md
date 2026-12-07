@@ -6,7 +6,7 @@
 
 Bấm **Xóa nhóm** và xác nhận để xóa nhóm trống. Nếu nhóm còn món chưa bị xóa, hệ thống yêu cầu chuyển món sang nhóm khác hoặc xóa các món trước. Món ngừng phục vụ vẫn được tính là món còn trong nhóm.
 
-Bấm **Sửa** trên thẻ món để mở hộp thoại chỉnh sửa ngay trên màn hình. Hộp thoại giữ thông tin đã nhập khi lưu lỗi, khóa đóng trong lúc lưu/tải ảnh và hỗ trợ Escape để đóng khi đang rảnh. Sau khi đóng, con trỏ trở lại nút Sửa. Khi thêm món mới, dùng **Chọn ảnh món** để tải ảnh, URL ảnh được ứng dụng tự lưu.
+Bấm **Sửa** trên thẻ món để mở hộp thoại chỉnh sửa ngay trên màn hình. Hộp thoại giữ thông tin đã nhập khi lưu lỗi, khóa đóng trong lúc lưu/tải ảnh và hỗ trợ Escape để đóng khi đang rảnh. Sau khi đóng, con trỏ trở lại nút Sửa. Khi thêm hoặc sửa món, dùng **Chọn ảnh món** để tải ảnh, URL ảnh được ứng dụng tự lưu.
 
 Bấm **Xóa món** trên thẻ món và xác nhận. Món được ẩn khỏi thực đơn. Đơn đã gửi bếp tiếp tục xử lý và thanh toán theo dữ liệu đã lưu. Hóa đơn, chi tiết món và doanh thu lịch sử giữ nguyên.
 

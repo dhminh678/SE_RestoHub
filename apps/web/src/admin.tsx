@@ -193,7 +193,6 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         <Field label="Chọn ảnh món">
           <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/avif" disabled={uploading || action.busy} onChange={handleFileChange}/>
         </Field>
-        {edit && <Field label="URL ảnh"><input type="url" name="image_url" value={imageUrl} onChange={(e)=>setImageUrl(e.target.value)} disabled={uploading} maxLength={2048}/></Field>}
         {previewSrc && <img className="menu-preview" src={previewSrc} alt="Xem trước ảnh món"/>}
         {uploading && <span className="muted">Đang tải ảnh lên...</span>}
         <label className="check"><input type="checkbox" name="is_available" defaultChecked={edit?.is_available ?? true}/> Đang phục vụ</label>
