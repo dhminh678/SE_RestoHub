@@ -12,18 +12,32 @@ export function inventoryRoutes(db: Database) {
   const router = Router();
   const read = permit('MANAGER','CHEF');
   const manage = permit('MANAGER');
-  const ingredient = z.object({ code: text(24), name: text(120), unit: text(24), safety_qty: qty.default('0') });
+  const ingredientBase = {
+    code: text(24),
+    name: text(120),
+    unit: text(24),
+    safety_qty: qty,
+    image_url: z.url({ protocol: /^https?$/ }).max(2048).nullable(),
+  };
+  const createIngredient = z.object({
+    ...ingredientBase,
+    safety_qty: ingredientBase.safety_qty.default('0'),
+    image_url: ingredientBase.image_url.default(null),
+  });
+  const updateIngredient = z.object(ingredientBase).partial();
   router.get('/ingredients', read, async (_req,res) => {
     res.json((await db.query('SELECT *,stock_qty<=safety_qty AS low_stock FROM ingredients ORDER BY code')).rows);
   });
   router.post('/ingredients', manage, async (req,res) => {
-    const b = ingredient.parse(req.body);
-    const { rows } = await db.query('INSERT INTO ingredients(code,name,unit,safety_qty) VALUES($1,$2,$3,$4) RETURNING *',
-      [b.code.toUpperCase(),b.name,b.unit,b.safety_qty]);
+    const b = createIngredient.parse(req.body);
+    const { rows } = await db.query(
+      'INSERT INTO ingredients(code,name,unit,safety_qty,image_url) VALUES($1,$2,$3,$4,$5) RETURNING *',
+      [b.code.toUpperCase(),b.name,b.unit,b.safety_qty,b.image_url],
+    );
     res.status(201).json(rows[0]);
   });
   router.patch('/ingredients/:id', manage, async (req,res) => {
-    const b = ingredient.partial().parse(req.body);
+    const b = updateIngredient.parse(req.body);
     const ingredientId = id.parse(req.params.id);
     const saved = await db.transaction(async (tx) => {
       const current = requireRow((await tx.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE',[ingredientId])).rows[0]);
@@ -36,8 +50,9 @@ export function inventoryRoutes(db: Database) {
       }
       return (await tx.query(`
         UPDATE ingredients SET code=COALESCE($2,code),name=COALESCE($3,name),unit=COALESCE($4,unit),
-          safety_qty=COALESCE($5,safety_qty) WHERE id=$1 RETURNING *
-      `, [ingredientId,b.code?.toUpperCase(),b.name,b.unit,b.safety_qty])).rows[0];
+          safety_qty=COALESCE($5,safety_qty),
+          image_url=CASE WHEN $6 THEN $7 ELSE image_url END WHERE id=$1 RETURNING *
+      `, [ingredientId,b.code?.toUpperCase(),b.name,b.unit,b.safety_qty,b.image_url !== undefined,b.image_url])).rows[0];
     });
     res.json(saved);
   });

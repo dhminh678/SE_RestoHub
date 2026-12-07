@@ -29,11 +29,11 @@ export async function request<T>(path: string, body?: object, method = body ? 'P
   return await response.json() as T;
 }
 
-export async function uploadMenuImage(file: File): Promise<MenuImageUpload> {
+async function uploadImage(path: string, file: File): Promise<MenuImageUpload> {
   const token = getSession()?.token;
   const form = new FormData();
   form.append('image', file);
-  const response = await fetch(`${apiOrigin}/api/menu-images`, {
+  const response = await fetch(`${apiOrigin}/api${path}`, {
     method: 'POST',
     body: form,
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
@@ -44,6 +44,14 @@ export async function uploadMenuImage(file: File): Promise<MenuImageUpload> {
     throw new Error(data?.error ?? 'Không thể tải ảnh lên');
   }
   return data as MenuImageUpload;
+}
+
+export function uploadMenuImage(file: File): Promise<MenuImageUpload> {
+  return uploadImage('/menu-images', file);
+}
+
+export function uploadIngredientImage(file: File): Promise<MenuImageUpload> {
+  return uploadImage('/ingredient-images', file);
 }
 
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {
