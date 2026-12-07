@@ -14,7 +14,6 @@ type CreateOrder = {
 type ChangeOrderItem = {
   version: number;
   action: 'start' | 'done' | 'served' | 'edit' | 'cancel';
-  kitchen_approved: boolean;
   quantity?: number;
   note?: string;
 };
@@ -85,16 +84,15 @@ export async function changeOrderItem(db: Database, itemId: string, roleCode: Ac
       status = b.action === 'start' ? 'COOKING' : b.action === 'done' ? 'DONE' : 'SERVED';
     } else {
       if (chef) throw new HttpError(403, 'Phục vụ thực hiện sửa hoặc hủy món');
-      if (visit.closed_at || current.status === 'CANCELLED' || current.status === 'SERVED') {
-        throw new HttpError(409, 'Món không còn sửa hoặc hủy được');
-      }
-      if (current.status !== 'DRAFT' && !b.kitchen_approved) {
-        throw new HttpError(409, 'Cần xác nhận đã được bếp đồng ý');
+      if (visit.closed_at || (current.status !== 'DRAFT' && current.status !== 'QUEUED')) {
+        throw new HttpError(
+          409,
+          current.status === 'COOKING' || current.status === 'DONE'
+            ? 'Món đã bắt đầu chế biến hoặc hoàn thành, không thể sửa hoặc hủy'
+            : 'Món không còn sửa hoặc hủy được',
+        );
       }
       if (b.action === 'cancel') status = 'CANCELLED';
-      if (b.action === 'edit' && current.status !== 'DRAFT' && b.quantity !== undefined && b.quantity > current.quantity) {
-        throw new HttpError(409, 'Hãy lập phiếu gọi thêm để tăng số lượng món đã gửi');
-      }
     }
     const editing = b.action === 'edit';
     const updated = await orders.updateOrderItem(tx,itemId,status,editing ? b.quantity : undefined,editing ? b.note : undefined);

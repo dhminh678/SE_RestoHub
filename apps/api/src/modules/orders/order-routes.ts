@@ -14,7 +14,7 @@ const orderBody = z.object({
 
 const orderItemChange = z.object({
   version: count, action: z.enum(['start','done','served','edit','cancel']),
-  kitchen_approved: z.boolean().default(false), quantity: count.optional(), note,
+  quantity: count.optional(), note,
 });
 
 export function orderRoutes(db: Database, publish: Publish) {

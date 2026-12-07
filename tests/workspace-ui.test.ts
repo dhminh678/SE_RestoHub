@@ -109,6 +109,63 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.unmount();
   });
 
+  await t.test('phục vụ sửa/hủy món đang chờ không cần bếp đồng ý và khóa khi đang chế biến',async()=>{
+    const chef=await ui.login('chef');
+    const created=await ui.api(`/visits/${f.visits[0].id}/orders`,201,waiter,{
+      request_id:randomUUID(),
+      send:true,
+      items:[{menu_item_id:f.dish.id,quantity:2,note:'Gốc'}],
+    });
+    const queuedItem=created.items[0];
+    await ui.mount(f.sessions.waiter);
+    await ui.waitFor(()=>ui.container.querySelectorAll('.table-card').length===6);
+    await ui.click('B01',true);
+    await ui.waitFor(()=>ui.container.textContent?.includes('Gốc')===true);
+    const editButtons=[...ui.container.querySelectorAll<HTMLButtonElement>('tbody button')].filter((b)=>b.textContent==='Sửa');
+    await ui.act(async()=>editButtons[editButtons.length-1].click());
+    assert.equal(ui.container.querySelector('input[name="approved"]'),null);
+    await ui.fill(`Số lượng · ${queuedItem.item_name}`,'4');
+    await ui.fill('Ghi chú','Thêm hành');
+    await ui.click('Lưu món');
+    await ui.waitFor(()=>ui.container.querySelector('input[name="quantity"]')===null && ui.container.textContent?.includes('Thêm hành')===true);
+
+    // Bếp bắt đầu chế biến trong lúc Phục vụ đang mở form sửa -> từ chối, giữ dữ liệu đã nhập và ẩn nút sửa/hủy khi tải lại
+    const updatedItems=await ui.api(`/visits/${f.visits[0].id}/order-items`,200,waiter);
+    const latest=updatedItems.find((i:any)=>i.id===queuedItem.id);
+    const editButtons2=[...ui.container.querySelectorAll<HTMLButtonElement>('tbody button')].filter((b)=>b.textContent==='Sửa');
+    await ui.act(async()=>editButtons2[editButtons2.length-1].click());
+    await ui.fill(`Số lượng · ${queuedItem.item_name}`,'5');
+    await ui.fill('Ghi chú','Giữ nội dung lỗi');
+    await ui.act(async()=>{await ui.api(`/order-items/${latest.id}`,200,chef,{version:latest.version,action:'start'},'PATCH');});
+    await ui.click('Lưu món');
+    await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
+    assert.equal((ui.container.querySelector('input[name="quantity"]') as HTMLInputElement).value,'5');
+    assert.equal((ui.container.querySelector('input[name="note"]') as HTMLInputElement).value,'Giữ nội dung lỗi');
+    await ui.click('Đóng');
+    await ui.click('Làm mới');
+    await ui.waitFor(()=>{
+      const row=[...ui.container.querySelectorAll('tbody tr')].find((r)=>r.textContent?.includes('Thêm hành'));
+      return Boolean(row && row.textContent?.includes('Đang chế biến') && row.querySelectorAll('button').length===0);
+    });
+
+    // Hủy món đang chờ (QUEUED) sau xác nhận của Phục vụ
+    const cancelItem=await ui.api(`/visits/${f.visits[0].id}/order-items`,200,waiter);
+    const queuedRowCount=cancelItem.filter((i:any)=>i.status==='QUEUED').length;
+    assert.ok(queuedRowCount>=1);
+    const prevConfirm=globalThis.window.confirm;
+    globalThis.window.confirm=()=>true;
+    try {
+      const cancelButtons=[...ui.container.querySelectorAll<HTMLButtonElement>('tbody button')].filter((b)=>b.textContent==='Hủy món');
+      await ui.act(async()=>cancelButtons[cancelButtons.length-1].click());
+      await ui.waitFor(()=>[...ui.container.querySelectorAll<HTMLButtonElement>('tbody button')].filter((b)=>b.textContent==='Hủy món').length===cancelButtons.length-1);
+      const after=await ui.api(`/visits/${f.visits[0].id}/order-items`,200,waiter);
+      assert.equal(after.filter((i:any)=>i.status==='QUEUED').length,queuedRowCount-1);
+    } finally {
+      globalThis.window.confirm=prevConfirm;
+    }
+    await ui.unmount();
+  });
+
   await t.test('kho có bộ lọc rỗng và lỗi xuất kho giữ nội dung để sửa lại',async()=>{
     await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');
     await ui.waitFor(()=>ui.container.querySelectorAll('tbody tr').length===3);

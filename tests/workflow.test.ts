@@ -45,8 +45,7 @@ test('RestoHub · đặt bàn, gọi món, KDS, hóa đơn, kho và phân quyề
   let queue=await api('/kitchen/queue',200,chef);
   assert.equal(queue.length,2);
   assert.equal(queue[0].unit_price,'65000');
-  await api(`/order-items/${queue[1].id}`,409,waiter,{version:queue[1].version,action:'cancel'},'PATCH');
-  await api(`/order-items/${queue[1].id}`,200,waiter,{version:queue[1].version,action:'cancel',kitchen_approved:true},'PATCH');
+  await api(`/order-items/${queue[1].id}`,200,waiter,{version:queue[1].version,action:'cancel'},'PATCH');
   const started=await api(`/order-items/${queue[0].id}`,200,chef,{version:queue[0].version,action:'start'},'PATCH');
   await api(`/order-items/${queue[0].id}`,409,chef,{version:queue[0].version,action:'done'},'PATCH');
   const done=await api(`/order-items/${queue[0].id}`,200,chef,{version:started.version,action:'done'},'PATCH');

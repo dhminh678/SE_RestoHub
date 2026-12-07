@@ -196,23 +196,22 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
     {edit && <form key={edit.id} className="fields" onSubmit={(e) => {
       e.preventDefault(); const b=formValues(e.currentTarget);
       void action.run(async () => {
-        await changeItem(edit,{action:'edit',quantity:Number(b.quantity),note:b.note,kitchen_approved:b.approved==='on'});
+        await changeItem(edit,{action:'edit',quantity:Number(b.quantity),note:b.note});
         setEdit(null);
       });
     }}><Field label={`Số lượng · ${edit.item_name}`}><input name="quantity" type="number" min="1" defaultValue={edit.quantity} required/></Field>
-    <Field label="Ghi chú"><input name="note" defaultValue={edit.note ?? ''}/></Field>
-    {edit.status!=='DRAFT' && <label className="check"><input name="approved" type="checkbox" required/> Bếp đã đồng ý</label>}
+    <Field label="Ghi chú"><input name="note" maxLength={1000} defaultValue={edit.note ?? ''}/></Field>
     <button disabled={action.busy}>Lưu món</button><button type="button" className="secondary" onClick={() => setEdit(null)}>Đóng</button></form>}
     <Grid source={items} emptyMessage="Chưa có món trong lượt phục vụ." columns={['Món','SL','Đơn giá','Trạng thái','Thao tác']} rows={(items?.value ?? []).map((item) => [
       <>{item.item_name}<small>{item.note}</small></>,item.quantity,currency(item.unit_price),
       <><span>{statusLabels[item.status]}</span>{item.status==='CANCELLED' && item.cancel_reason && <small className="cancel-reason">Lý do: {item.cancel_reason}</small>}</>,
       <div className="actions">
-        {canServe && item.status==='DONE' && <button disabled={action.busy} onClick={() => void action.run(() => changeItem(item,{action:'served'}))}>Đã phục vụ</button>}
-        {canEdit && !['CANCELLED','SERVED'].includes(item.status) && <>
-          <button className="secondary" onClick={() => setEdit(item)}>Sửa</button>
-          <button className="secondary" disabled={action.busy} onClick={() => {
-            if (window.confirm(item.status==='DRAFT' ? 'Bỏ món nháp này?' : 'Bếp đã đồng ý hủy món này?')) {
-              void action.run(() => changeItem(item,{action:'cancel',kitchen_approved:true}));
+        {canServe && item.status==='DONE' && <button type="button" disabled={action.busy} onClick={() => void action.run(() => changeItem(item,{action:'served'}))}>Đã phục vụ</button>}
+        {canEdit && ['DRAFT','QUEUED'].includes(item.status) && <>
+          <button type="button" className="secondary" disabled={action.busy} onClick={() => setEdit(item)}>Sửa</button>
+          <button type="button" className="secondary" disabled={action.busy} onClick={() => {
+            if (window.confirm(item.status==='DRAFT' ? 'Bỏ món nháp này?' : `Xác nhận hủy món "${item.item_name}" đang chờ chế biến?`)) {
+              void action.run(() => changeItem(item,{action:'cancel'}));
             }
           }}>Hủy món</button>
         </>}
