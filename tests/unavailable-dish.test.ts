@@ -152,3 +152,36 @@ test('Unavailable dish · reconnect tải lại đúng món hết, lý do hủy 
   assert.equal(ui.button('Gửi bếp').disabled, false);
   await ui.unmount();
 });
+
+test('Unavailable dish · Quản lý ngừng phục vụ không hiển thị thông báo Bếp báo hết món trên Phục vụ', async (t) => {
+  const ui = await setupWebTest(t);
+  const f = await seedRestaurant(ui.api);
+  const manager = f.sessions.manager.token;
+  const chef = f.sessions.chef.token;
+
+  await ui.mount(f.sessions.waiter);
+  await ui.waitFor(() => ui.container.querySelectorAll('.table-card').length === 6 && ui.container.querySelector('.connection.online') !== null);
+  await ui.click('B01', true);
+  await ui.waitFor(() => ui.container.querySelectorAll('.order-menu-item').length === 4);
+
+  // Quản lý ngừng phục vụ Cơm gà xối mỡ -> Phục vụ cập nhật nút món bị khóa nhưng không hiện banner "đã hết"
+  await ui.act(async () => {
+    await ui.api(`/menu-items/${f.dish.id}`, 200, manager, { is_available: false }, 'PATCH');
+  });
+  await ui.waitFor(() => ui.container.querySelector<HTMLButtonElement>('[aria-label="Thêm Cơm gà xối mỡ"]')?.disabled === true);
+  assert.equal(ui.container.textContent?.includes('Món Cơm gà xối mỡ đã hết'), false);
+
+  // Kể cả khi payload không có reason UNAVAILABLE_REPORTED cũng không hiện banner "đã hết"
+  await ui.act(async () => {
+    ui.io.to('role:WAITER').emit('MENU_UPDATED_EVENT', { id: f.beef.id, name: f.beef.name, is_available: false });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+  });
+  assert.equal(ui.container.textContent?.includes('Món Bò lúc lắc đã hết'), false);
+
+  // Chỉ khi Bếp báo hết món (reason: UNAVAILABLE_REPORTED) mới hiện banner thông báo hết món
+  await ui.act(async () => {
+    await ui.api(`/menu-items/${f.beef.id}/report-unavailable`, 200, chef, {});
+  });
+  await ui.waitFor(() => ui.container.textContent?.includes('Món Bò lúc lắc đã hết') === true);
+  await ui.unmount();
+});

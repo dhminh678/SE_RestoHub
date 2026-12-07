@@ -183,7 +183,13 @@ function Workspace({
       socket.on(event, (item) => {
         if (role === "WAITER" && event === "DISH_COMPLETED_EVENT")
           pushAnnouncement(`Bàn ${item.table_number} · ${item.item_name} đã xong`);
-        if (role === "WAITER" && event === "MENU_UPDATED_EVENT" && item?.is_available === false && item?.name)
+        if (
+          role === "WAITER" &&
+          event === "MENU_UPDATED_EVENT" &&
+          item?.reason === "UNAVAILABLE_REPORTED" &&
+          item?.is_available === false &&
+          item?.name
+        )
           pushAnnouncement(
             item.cancelled_count
               ? `Món ${item.name} đã hết · Đã hủy ${item.cancelled_count} món đang chờ`

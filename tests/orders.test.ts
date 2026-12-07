@@ -366,6 +366,7 @@ test('Orders · báo hết món tự hủy dòng chờ, giữ món đang làm/h�
   assert.equal(menuEvents.length, 1);
   assert.equal(menuEvents[0].name, 'Phở bò');
   assert.equal(menuEvents[0].is_available, false);
+  assert.equal(menuEvents[0].reason, 'UNAVAILABLE_REPORTED');
   assert.equal(menuEvents[0].cancelled_count, 2);
   assert.equal(itemEvents.length, 2);
   assert.equal((await cashierNotice).status, 'CANCELLED');
@@ -427,6 +428,15 @@ test('Orders · báo hết món tự hủy dòng chờ, giữ món đang làm/h�
     items: [{ menu_item_id: dish.id, quantity: 1 }],
   });
   assert.equal(newOrder.items[0].status, 'QUEUED');
+
+  // Quản lý chủ động ngừng phục vụ Trà đá bằng PATCH -> không gắn reason UNAVAILABLE_REPORTED và không hủy món đang chờ
+  await api(`/menu-items/${drink.id}`, 200, managerToken, { is_available: false }, 'PATCH');
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  const stopServingEvent = menuEvents.find((event) => event.id === drink.id);
+  assert.ok(stopServingEvent);
+  assert.notEqual(stopServingEvent.reason, 'UNAVAILABLE_REPORTED');
+  const afterStop = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+  assert.equal(afterStop.find((item) => item.id === queuedOrder1.items[1].id).status, 'QUEUED');
 });
 
 test('Orders · báo hết món rollback toàn bộ khi lỗi và xử lý nhất quán khi chạy đồng thời', async (t) => {

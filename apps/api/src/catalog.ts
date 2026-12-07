@@ -103,7 +103,7 @@ export function catalogRoutes(db: Database, publish: Publish) {
       b.description !== undefined, b.description, b.image_url !== undefined, b.image_url]);
       return requireRow(rows[0]);
     });
-    publish('MENU_UPDATED_EVENT', { id: row.id, name: row.name, is_available: row.is_available });
+    publish('MENU_UPDATED_EVENT', { id: row.id });
     res.json(row);
   });
   router.delete('/menu-items/:id', permit('MANAGER'), async (req,res) => {
@@ -188,6 +188,7 @@ export function catalogRoutes(db: Database, publish: Publish) {
       id: result.menu.id,
       name: result.menu.name,
       is_available: result.menu.is_available,
+      reason: 'UNAVAILABLE_REPORTED',
       cancelled_count: result.cancelled.length,
     });
     for (const item of result.cancelled) {
