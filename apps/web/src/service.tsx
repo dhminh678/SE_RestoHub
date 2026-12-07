@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { currency,dateTime,request,useData } from './api';
+import { currency,request,useData } from './api';
 import { Icon } from './icons';
 import { useMobileViewport } from './mobile-viewport';
+import { reservationLabel } from './date-time';
 import { Reservations } from './reservations';
 import type { Booking,MenuDetails,OrderItem,Table } from './types';
 import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,statusLabels,useAction,type ScreenProps } from './ui';
@@ -73,7 +74,7 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
         <Field label="Số khách thực tế"><input type="number" name="guest_count" min="1" max={current.capacity} defaultValue="1" required/></Field>
         <Field label="Phiếu đặt bàn"><select name="reservation_id"><option value="">Khách đến trực tiếp</option>
           {bookings?.value?.filter((b) => b.status==='ACTIVE' && Date.parse(b.ends_at)>Date.now() && Date.parse(b.starts_at)-Date.now()<=30*60_000)
-            .map((b) => <option key={b.id} value={b.id}>{b.guest_name} · {dateTime(b.starts_at)}</option>)}
+            .map((b) => <option key={b.id} value={b.id}>{b.guest_name} · {reservationLabel(b.starts_at,b.ends_at)}</option>)}
         </select></Field>
         <button disabled={action.busy}>Xếp khách</button>
       </form>}
@@ -110,9 +111,17 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
   useEffect(()=>{onDraftChange?.(cart.length>0);},[cart.length,onDraftChange]);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
-  const unavailableDishIds = new Set((menu?.value ?? []).filter((item) => !item.is_available).map((item) => item.id));
-  const unavailableCartNames = [...new Set(cart.filter((line) => unavailableDishIds.has(line.menu_item_id)).map((line) => line.name))];
-  const hasUnavailableCartItems = unavailableCartNames.length > 0;
+  const currentMenu = menu?.value;
+  const selectedMenuCategory = currentMenu?.some((item) => item.category === menuCategory) ? menuCategory : '';
+  const menuById = currentMenu ? new Map(currentMenu.map((item) => [item.id, item])) : null;
+  const blockedCartLines = menuById
+    ? cart.filter((line) => {
+        const menuItem = menuById.get(line.menu_item_id);
+        return !menuItem || !menuItem.is_available;
+      })
+    : [];
+  const blockedCartNames = [...new Set(blockedCartLines.map((line) => line.name))];
+  const hasBlockedCartItems = blockedCartLines.length > 0;
   function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
@@ -121,13 +130,13 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
     {canOrder && <div className="order-desk">
       <h3>Chọn món</h3>
       <Field label="Tìm món"><input type="search" value={menuTerm} onChange={(e)=>setMenuTerm(e.target.value)} placeholder="Tên hoặc mã món…"/></Field>
-      <FilterChips label="Nhóm món để gọi" value={menuCategory} change={setMenuCategory} items={[
+      <FilterChips label="Nhóm món để gọi" value={selectedMenuCategory} change={setMenuCategory} items={[
         {value:'',label:'Tất cả'},...[...new Set((menu?.value ?? []).map((item)=>item.category))].map((name)=>({value:name,label:name})),
       ]}/>
-      <DataState source={menu} empty={!menu?.value?.some((item)=>(!menuCategory || item.category===menuCategory) &&
+      <DataState source={menu} empty={!menu?.value?.some((item)=>(!selectedMenuCategory || item.category===selectedMenuCategory) &&
         `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi')))}
         emptyMessage="Không có món phù hợp với bộ lọc." retry={reload}/>
-      <div className="order-menu-grid">{menu?.value?.filter((item)=>(!menuCategory || item.category===menuCategory) &&
+      <div className="order-menu-grid">{menu?.value?.filter((item)=>(!selectedMenuCategory || item.category===selectedMenuCategory) &&
         `${item.code} ${item.name}`.toLocaleLowerCase('vi').includes(menuTerm.toLocaleLowerCase('vi'))).map((item)=><button
           type="button" key={item.id} className="order-menu-item" aria-label={`Thêm ${item.name}`} disabled={action.busy || !item.is_available}
           onClick={()=>{
@@ -145,11 +154,14 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
       <section className="cart" aria-label="Phiếu gọi món">
         <div className="section-title"><h3>Phiếu gọi món</h3><span>{cart.reduce((sum,line)=>sum+line.quantity,0)} phần</span></div>
         {!cart.length && <p className="empty">Chạm vào món để thêm vào phiếu.</p>}
+        {hasBlockedCartItems && <p className="notice error" role="alert">Món đã bị xóa hoặc ngừng phục vụ: {blockedCartNames.join(', ')}. Hãy bấm Bỏ ở các món này trước khi gửi bếp.</p>}
         {cart.map((line,index)=>{
-          const isUnavailable = unavailableDishIds.has(line.menu_item_id);
+          const menuItem = menuById?.get(line.menu_item_id);
+          const isUnavailable = Boolean(menuById && (!menuItem || !menuItem.is_available));
+          const unavailableLabel = menuItem ? 'Đã hết món' : 'Đã bị xóa';
           return <div className={isUnavailable ? 'cart-line unavailable' : 'cart-line'} key={index}>
           <div className="section-title">
-            <span className="cart-line-title"><strong>{line.name}</strong>{isUnavailable && <span className="tag warning">Đã hết món</span>}</span>
+            <span className="cart-line-title"><strong>{line.name}</strong>{isUnavailable && <span className="tag warning">{unavailableLabel}</span>}</span>
             <button type="button" className="secondary" disabled={action.busy}
             aria-label={`Bỏ ${line.name}`} onClick={()=>{requestId.current=null;setCart((current)=>current.filter((_,i)=>i!==index));}}>Bỏ</button></div>
           <div className="quantity-control"><button type="button" className="secondary" aria-label={`Giảm ${line.name}`}
@@ -162,13 +174,10 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
           <Field label={`Ghi chú ${line.name}`}><input value={line.note} maxLength={1000} disabled={action.busy} placeholder="Ít cay, không hành…"
             onChange={(e)=>{requestId.current=null;setCart((current)=>current.map((item,i)=>i===index ? {...item,note:e.target.value} : item));}}/></Field>
         </div>;})}
-        {hasUnavailableCartItems && <p className="notice error" role="alert">
-          Món trong phiếu đã hết: {unavailableCartNames.join(', ')}. Vui lòng bỏ món hết khỏi phiếu trước khi gửi bếp.
-        </p>}
         {cart.length>0 && <div className="cart-footer"><div><small>Tiền món dự kiến</small><strong>{currency(cart.reduce((sum,line)=>sum+
           BigInt(line.quantity)*BigInt(menu?.value?.find((item)=>item.id===line.menu_item_id)?.sale_price ?? line.price),0n))}</strong></div>
-          <button type="button" disabled={action.busy || hasUnavailableCartItems} onClick={()=>{
-            if (hasUnavailableCartItems) return;
+          <button type="button" disabled={action.busy || hasBlockedCartItems || !menu?.value || !!menu.error} onClick={()=>{
+            if (hasBlockedCartItems || !menu?.value || menu.error) return;
             requestId.current ??= crypto.randomUUID();
             void action.run(async()=>{
               try {

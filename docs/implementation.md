@@ -12,6 +12,14 @@
 | UC07 / FR-INV | Danh mục, nhập/xuất nhiều dòng, kiểm tra tồn, hoàn tác toàn phiếu khi thất bại, cảnh báo và đối chiếu số đếm. |
 | UC08 / FR-REP | Doanh thu theo ngày/tuần/tháng, hóa đơn đã thanh toán, khách, bàn đang phục vụ và món bán chạy. |
 
+## Ngày giờ và đặt bàn
+
+Giao diện và bản in dùng `dd/mm/yyyy HH:mm`, hệ 24 giờ theo `Asia/Ho_Chi_Minh`. Đặt bàn nhập một ngày chung cùng hai giờ; danh sách hiển thị ngày một lần và khoảng giờ. API tạo/sửa từ chối lịch khác ngày Việt Nam. Timestamp lưu trữ và định dạng ISO của API giữ nguyên. Quy tắc lịch cũ, kết quả kiểm thử và ảnh minh chứng: [date-time.md](date-time.md).
+
+## Quản lý và xóa mềm thực đơn
+
+Quản lý có thể đổi tên nhóm, xóa nhóm trống và xóa mềm món. Phiếu đang soạn cảnh báo món không còn phục vụ, đơn đã gửi và hóa đơn lịch sử tiếp tục hoạt động. Cần chạy migration `002_menu_soft_delete.sql` trước backend mới. API, quy tắc xóa và hướng dẫn triển khai nằm trong [menu-management.md](menu-management.md).
+
 ## API và dữ liệu
 
 - API nằm dưới `/api`. Đăng nhập qua `POST /api/auth/login`, gửi token bằng `Authorization: Bearer <token>` cho các yêu cầu tiếp theo. Socket.IO dùng `auth.token` khi kết nối.

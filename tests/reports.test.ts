@@ -276,8 +276,8 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   // Đổi khoảng ngày và bấm Xem báo cáo -> cả biểu đồ lẫn bảng cùng cập nhật
   const fromInput = container.querySelector('input[name="from"]') as HTMLInputElement;
   const toInput = container.querySelector('input[name="to"]') as HTMLInputElement;
-  fromInput.value = '2026-05-01';
-  toInput.value = '2026-05-02';
+  fromInput.value = '01/05/2026';
+  toInput.value = '02/05/2026';
   const form = fromInput.closest('form');
   assert.ok(form);
   await act(async () => {

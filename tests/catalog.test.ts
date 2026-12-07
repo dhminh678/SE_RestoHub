@@ -1,3 +1,4 @@
+import { installDialogSupport } from './dialog-support.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { readdir, unlink } from 'node:fs/promises';
@@ -5,7 +6,6 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
 import React from 'react';
-import { createRoot } from 'react-dom/client';
 import sharp from 'sharp';
 import { HttpError } from '../apps/api/src/http.js';
 import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
@@ -346,6 +346,7 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
     url: 'http://localhost:5173',
   });
   const win = dom.window;
+  installDialogSupport(win);
   const prevGlobals = {
     React: (globalThis as Record<string, unknown>).React,
     window: globalThis.window,
@@ -415,6 +416,7 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
     MenuAdmin: React.ComponentType<{ refresh: number; reload: () => void }>;
   };
   const container = win.document.getElementById('root')!;
+  const { createRoot } = await import('react-dom/client');
   const root = createRoot(container);
 
   const flush = () => new Promise((resolve) => setTimeout(resolve, 40));
@@ -453,12 +455,8 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
   );
   editButton.click();
 
-  const urlInput = await waitFor(() => {
-    const el = container.querySelector('input[name="image_url"]') as HTMLInputElement | null;
-    return el?.value === oldUrl ? el : null;
-  });
-  assert.equal(urlInput.value, oldUrl);
-  assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
+  await waitFor(() => container.querySelector<HTMLImageElement>('img.menu-preview')?.src === oldUrl);
+  assert.equal(container.querySelector('input[name="image_url"]'), null);
 
   // Chọn ảnh mới -> upload thất bại (502)
   const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement | null;
@@ -473,7 +471,7 @@ test('Catalog · UI giữ ảnh cũ, báo lỗi và vẫn lưu được món khi
     return text.includes('Không thể lưu ảnh lên máy chủ lưu trữ') ? text : null;
   });
   assert.match(alertText, /Không thể lưu ảnh lên máy chủ lưu trữ/);
-  assert.equal(urlInput.value, oldUrl);
+  assert.equal(container.querySelector('input[name="image_url"]'), null);
   assert.equal((container.querySelector('img.menu-preview') as HTMLImageElement | null)?.src, oldUrl);
 
   // Người dùng vẫn lưu được món bằng URL ảnh cũ

@@ -2,8 +2,9 @@ import type { Connection } from '../../db.js';
 import { requireRow } from '../../http.js';
 
 const orderItemsSql = `
-  SELECT i.*,o.code AS order_code,o.sent_at,o.visit_id,t.table_number
-  FROM order_items i JOIN orders o ON o.id=i.order_id
+  SELECT i.*,m.category_id,c.name AS category,o.code AS order_code,o.sent_at,o.visit_id,t.table_number
+  FROM order_items i JOIN menu_items m ON m.id=i.menu_item_id
+    JOIN menu_categories c ON c.id=m.category_id JOIN orders o ON o.id=i.order_id
     JOIN table_visits v ON v.id=o.visit_id JOIN dining_tables t ON t.id=v.table_id
 `;
 
@@ -29,12 +30,18 @@ export async function insertOrder(tx: Connection, code: string, requestId: strin
   `, [code,requestId,requestHash,visitId,actorId])).rows[0];
 }
 
-export type MenuItemRow = { id: string; name: string; sale_price: string; is_available: boolean };
+export type MenuItemRow = {
+  id: string;
+  name: string;
+  sale_price: string;
+  is_available: boolean;
+  deleted_at: string | null;
+};
 
 export async function lockMenuItemsForShare(tx: Connection, menuItemIds: string[]) {
   if (!menuItemIds.length) return new Map<string, MenuItemRow>();
   const { rows } = await tx.query<MenuItemRow>(
-    'SELECT id, name, sale_price, is_available FROM menu_items WHERE id = ANY($1::bigint[]) ORDER BY id FOR SHARE',
+    'SELECT id, name, sale_price, is_available, deleted_at FROM menu_items WHERE id = ANY($1::bigint[]) ORDER BY id FOR SHARE',
     [menuItemIds],
   );
   return new Map(rows.map((row) => [row.id, row]));
@@ -60,7 +67,7 @@ export async function insertOrderItem(
 export async function lockAvailableDraftItems(tx: Connection, orderId: string) {
   const { rows } = await tx.query(`
     SELECT i.id FROM order_items i JOIN menu_items m ON m.id=i.menu_item_id
-    WHERE i.order_id=$1 AND i.status='DRAFT' AND m.is_available FOR SHARE OF m
+    WHERE i.order_id=$1 AND i.status='DRAFT' AND m.is_available AND m.deleted_at IS NULL ORDER BY m.id FOR SHARE OF m
   `, [orderId]);
   return rows.length;
 }
