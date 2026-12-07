@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import sharp from 'sharp';
 import { permit } from './auth.js';
+import type { Connection } from './db.js';
 import { HttpError } from './http.js';
 
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
@@ -72,7 +73,13 @@ async function compressMenuImage(input: Buffer): Promise<{ buffer: Buffer; conte
   throw new HttpError(400, 'Không thể nén ảnh xuống dưới 2 MB');
 }
 
-function createDefaultStore(): MenuImageStore {
+const DEFAULT_CLEANUP_MIN_AGE_MS = 24 * 60 * 60 * 1000;
+
+type StorageConfig =
+  | { mode: 'supabase'; supabaseUrl: string; serviceKey: string; bucket: string }
+  | { mode: 'local'; bucket: string };
+
+function resolveStorageConfig(): StorageConfig {
   const isProduction = process.env.NODE_ENV === 'production';
   const rawSupabaseUrl = process.env.SUPABASE_URL?.trim();
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -94,6 +101,17 @@ function createDefaultStore(): MenuImageStore {
   }
 
   if (supabaseUrl && serviceKey) {
+    return { mode: 'supabase', supabaseUrl, serviceKey, bucket };
+  }
+
+  return { mode: 'local', bucket };
+}
+
+function createDefaultStore(): MenuImageStore {
+  const config = resolveStorageConfig();
+
+  if (config.mode === 'supabase') {
+    const { supabaseUrl, serviceKey, bucket } = config;
     return async ({ buffer, contentType, filename }) => {
       const encodedBucket = encodeURIComponent(bucket);
       const objectPath = filename.split('/').map(encodeURIComponent).join('/');
@@ -129,6 +147,211 @@ function createDefaultStore(): MenuImageStore {
     if (!host) throw new HttpError(400, 'Không xác định được địa chỉ máy chủ');
     const publicPath = filename.split('/').map(encodeURIComponent).join('/');
     return `${req.protocol}://${host}/uploads/menu/${publicPath}`;
+  };
+}
+
+function extractStorageKey(imageUrl: string, bucket: string): string | null {
+  let pathname: string;
+  try {
+    pathname = new URL(imageUrl).pathname;
+  } catch {
+    return null;
+  }
+
+  const localPrefix = '/uploads/menu/';
+  if (pathname.startsWith(localPrefix)) {
+    const rawKey = pathname.slice(localPrefix.length);
+    try {
+      return decodeURIComponent(rawKey) || null;
+    } catch {
+      return rawKey || null;
+    }
+  }
+
+  for (const bucketSegment of new Set([encodeURIComponent(bucket), bucket])) {
+    const supabasePrefix = `/storage/v1/object/public/${bucketSegment}/`;
+    if (pathname.startsWith(supabasePrefix)) {
+      const rawKey = pathname.slice(supabasePrefix.length);
+      try {
+        return decodeURIComponent(rawKey) || null;
+      } catch {
+        return rawKey || null;
+      }
+    }
+  }
+
+  return null;
+}
+
+export type CleanupImagesOptions = {
+  minAgeMs?: number;
+  dryRun?: boolean;
+  now?: number;
+  uploadDir?: string;
+};
+
+export type CleanupImagesResult = {
+  mode: 'supabase' | 'local';
+  dryRun: boolean;
+  scanned: number;
+  referenced: number;
+  skippedRecent: number;
+  deleted: string[];
+};
+
+type SupabaseListedObject = {
+  id: string | null;
+  name: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+};
+
+/**
+ * Deletes stale files under `ingredients/` that are no longer referenced by any ingredient or menu item.
+ */
+export async function cleanupUnusedIngredientImages(
+  db: Connection,
+  options: CleanupImagesOptions = {},
+): Promise<CleanupImagesResult> {
+  const config = resolveStorageConfig();
+  const minAgeMs = options.minAgeMs ?? DEFAULT_CLEANUP_MIN_AGE_MS;
+  const dryRun = options.dryRun ?? false;
+  const now = options.now ?? Date.now();
+  const uploadDir = options.uploadDir ?? LOCAL_MENU_UPLOAD_DIR;
+
+  const { rows } = await db.query<{ image_url: string }>(
+    `
+    SELECT image_url FROM ingredients WHERE image_url IS NOT NULL
+    UNION
+    SELECT image_url FROM menu_items WHERE image_url IS NOT NULL
+    `,
+  );
+
+  const referencedKeys = new Set<string>();
+  for (const row of rows) {
+    const key = extractStorageKey(row.image_url, config.bucket);
+    if (key) referencedKeys.add(key);
+  }
+
+  const deleted: string[] = [];
+  let scanned = 0;
+  let skippedRecent = 0;
+
+  if (config.mode === 'supabase') {
+    const { supabaseUrl, serviceKey, bucket } = config;
+    const encodedBucket = encodeURIComponent(bucket);
+    const toDelete: string[] = [];
+    const pageSize = 100;
+
+    for (let offset = 0; ; offset += pageSize) {
+      let listRes: globalThis.Response;
+      try {
+        listRes = await fetch(`${supabaseUrl}/storage/v1/object/list/${encodedBucket}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serviceKey}`,
+            apikey: serviceKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ prefix: 'ingredients', limit: pageSize, offset, sortBy: { column: 'name', order: 'asc' } }),
+        });
+      } catch (error) {
+        console.error({ message: 'Supabase storage list error', name: error instanceof Error ? error.name : 'Error' });
+        throw new HttpError(502, 'Không thể liệt kê ảnh trên máy chủ lưu trữ');
+      }
+      if (!listRes.ok) {
+        console.error({ message: 'Supabase storage list failed', status: listRes.status });
+        throw new HttpError(502, 'Không thể liệt kê ảnh trên máy chủ lưu trữ');
+      }
+
+      const items = (await listRes.json()) as SupabaseListedObject[];
+      for (const item of items) {
+        if (!item.id || !item.name || item.name.endsWith('/')) continue;
+        scanned += 1;
+        const key = item.name.startsWith('ingredients/') ? item.name : `ingredients/${item.name}`;
+        if (referencedKeys.has(key)) continue;
+
+        const timestampRaw = item.updated_at ?? item.created_at;
+        const timestampMs = timestampRaw ? Date.parse(timestampRaw) : Number.NaN;
+        if (minAgeMs > 0 && (!Number.isFinite(timestampMs) || now - timestampMs < minAgeMs)) {
+          skippedRecent += 1;
+          continue;
+        }
+        toDelete.push(key);
+      }
+
+      if (items.length < pageSize) break;
+    }
+
+    if (!dryRun) {
+      for (let i = 0; i < toDelete.length; i += pageSize) {
+        const batch = toDelete.slice(i, i + pageSize);
+        let deleteRes: globalThis.Response;
+        try {
+          deleteRes = await fetch(`${supabaseUrl}/storage/v1/object/${encodedBucket}`, {
+            method: 'DELETE',
+            headers: {
+              Authorization: `Bearer ${serviceKey}`,
+              apikey: serviceKey,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ prefixes: batch }),
+          });
+        } catch (error) {
+          console.error({ message: 'Supabase storage delete error', name: error instanceof Error ? error.name : 'Error' });
+          throw new HttpError(502, 'Không thể xóa ảnh thừa trên máy chủ lưu trữ');
+        }
+        if (!deleteRes.ok) {
+          console.error({ message: 'Supabase storage delete failed', status: deleteRes.status });
+          throw new HttpError(502, 'Không thể xóa ảnh thừa trên máy chủ lưu trữ');
+        }
+      }
+    }
+
+    return {
+      mode: 'supabase',
+      dryRun,
+      scanned,
+      referenced: referencedKeys.size,
+      skippedRecent,
+      deleted: toDelete,
+    };
+  }
+
+  const ingredientsDir = path.join(uploadDir, 'ingredients');
+  let entries;
+  try {
+    entries = await readdir(ingredientsDir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { mode: 'local', dryRun, scanned: 0, referenced: referencedKeys.size, skippedRecent: 0, deleted: [] };
+    }
+    throw error;
+  }
+
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    scanned += 1;
+    const key = `ingredients/${entry.name}`;
+    if (referencedKeys.has(key)) continue;
+
+    const filePath = path.join(ingredientsDir, entry.name);
+    const info = await stat(filePath);
+    if (minAgeMs > 0 && now - info.mtimeMs < minAgeMs) {
+      skippedRecent += 1;
+      continue;
+    }
+    if (!dryRun) await unlink(filePath);
+    deleted.push(key);
+  }
+
+  return {
+    mode: 'local',
+    dryRun,
+    scanned,
+    referenced: referencedKeys.size,
+    skippedRecent,
+    deleted,
   };
 }
 

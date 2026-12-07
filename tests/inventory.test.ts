@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import sharp from 'sharp';
 import { HttpError } from '../apps/api/src/http.js';
-import { LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
+import { cleanupUnusedIngredientImages, LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
 import { setupTestApp } from './support.js';
 
 test('Inventory · danh mục nguyên liệu, cảnh báo tồn thấp và khóa đơn vị tính', async (t) => {
@@ -334,4 +335,119 @@ test('Inventory · nâng cấp migration từ 001..003 sang 004 giữ nguyên ng
   await database.exec(await readFile(new URL('../db/migrations/004_ingredient_images.sql', import.meta.url), 'utf8'));
   const after = (await database.query<Record<string, unknown>>('SELECT * FROM ingredients WHERE code = $1', ['OLD1'])).rows[0];
   assert.deepEqual(after, { ...before, image_url: null });
+});
+
+test('Inventory · tác vụ dọn ảnh thừa cục bộ giữ ảnh tham chiếu và ảnh mới tải chưa quá ngưỡng', async (t) => {
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+
+  const category = await api('/menu-categories', 201, managerToken, { name: 'Khác' });
+  await api('/menu-items', 201, managerToken, {
+    code: 'MA01',
+    name: 'Món dùng chung ảnh',
+    category_id: category.id,
+    sale_price: '45000',
+    image_url: 'http://127.0.0.1:3000/uploads/menu/ingredients/used-menu.webp',
+  });
+  await api('/ingredients', 201, managerToken, {
+    code: 'NL50',
+    name: 'Hành tây',
+    unit: 'kg',
+    image_url: 'http://127.0.0.1:3000/uploads/menu/ingredients/used-ing.webp',
+  });
+
+  const tempRoot = await mkdtemp(path.join(os.tmpdir(), 'restohub-cleanup-'));
+  t.after(() => rm(tempRoot, { recursive: true, force: true }));
+  const ingredientsDir = path.join(tempRoot, 'ingredients');
+  await mkdir(ingredientsDir, { recursive: true });
+
+  const now = Date.now();
+  const staleTime = new Date(now - 48 * 60 * 60 * 1000);
+  const recentTime = new Date(now - 60 * 60 * 1000);
+  for (const [filename, mtime] of [
+    ['used-ing.webp', staleTime],
+    ['used-menu.webp', staleTime],
+    ['fresh-orphan.webp', recentTime],
+    ['stale-orphan.webp', staleTime],
+  ] as const) {
+    const filePath = path.join(ingredientsDir, filename);
+    await writeFile(filePath, Buffer.from('webp'));
+    await utimes(filePath, mtime, mtime);
+  }
+
+  const dry = await cleanupUnusedIngredientImages(db, { uploadDir: tempRoot, now, dryRun: true });
+  assert.equal(dry.mode, 'local');
+  assert.equal(dry.scanned, 4);
+  assert.equal(dry.skippedRecent, 1);
+  assert.deepEqual(dry.deleted, ['ingredients/stale-orphan.webp']);
+  assert.equal((await readdir(ingredientsDir)).length, 4);
+
+  const applied = await cleanupUnusedIngredientImages(db, { uploadDir: tempRoot, now });
+  assert.equal(applied.scanned, 4);
+  assert.equal(applied.skippedRecent, 1);
+  assert.deepEqual(applied.deleted, ['ingredients/stale-orphan.webp']);
+  assert.deepEqual((await readdir(ingredientsDir)).sort(), ['fresh-orphan.webp', 'used-ing.webp', 'used-menu.webp']);
+});
+
+test('Inventory · tác vụ dọn ảnh thừa Supabase Storage chỉ xóa tệp cũ không còn tham chiếu', async (t) => {
+  const originalFetch = globalThis.fetch;
+  const prevEnv = {
+    NODE_ENV: process.env.NODE_ENV,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
+    SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET,
+  };
+  t.after(() => {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(prevEnv)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const { api, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  await api('/ingredients', 201, managerToken, {
+    code: 'NL60',
+    name: 'Nghệ tươi',
+    unit: 'kg',
+    image_url: 'https://example.supabase.co/storage/v1/object/public/menu-images/ingredients/active-ing.webp',
+  });
+
+  process.env.NODE_ENV = 'production';
+  process.env.SUPABASE_URL = 'https://example.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'service-role-test-key';
+  process.env.SUPABASE_STORAGE_BUCKET = 'menu-images';
+
+  const now = Date.now();
+  const staleIso = new Date(now - 48 * 60 * 60 * 1000).toISOString();
+  const recentIso = new Date(now - 60 * 60 * 1000).toISOString();
+  const deleteBodies: unknown[] = [];
+
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url === 'https://example.supabase.co/storage/v1/object/list/menu-images') {
+      return new Response(
+        JSON.stringify([
+          { id: null, name: 'nested' },
+          { id: '1', name: 'active-ing.webp', updated_at: staleIso },
+          { id: '2', name: 'recent-orphan.webp', updated_at: recentIso },
+          { id: '3', name: 'stale-orphan.webp', updated_at: staleIso },
+        ]),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (url === 'https://example.supabase.co/storage/v1/object/menu-images' && init?.method === 'DELETE') {
+      deleteBodies.push(JSON.parse(String(init.body)));
+      return new Response(JSON.stringify([{ name: 'ingredients/stale-orphan.webp' }]), { status: 200 });
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+
+  const result = await cleanupUnusedIngredientImages(db, { now });
+  assert.equal(result.mode, 'supabase');
+  assert.equal(result.scanned, 3);
+  assert.equal(result.skippedRecent, 1);
+  assert.deepEqual(result.deleted, ['ingredients/stale-orphan.webp']);
+  assert.deepEqual(deleteBodies, [{ prefixes: ['ingredients/stale-orphan.webp'] }]);
 });

@@ -20,6 +20,7 @@
     "db:seed": "node scripts/seed.mjs",
     "test": "node --import tsx --test tests/*.test.ts",
     "db:bootstrap": "node scripts/bootstrap.mjs",
+    "images:cleanup": "node --import tsx scripts/cleanup-images.mjs",
     "test:login-ui": "node --import tsx --test tests/login-ui.test.ts"
   },
   "dependencies": {
