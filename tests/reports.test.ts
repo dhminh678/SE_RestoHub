@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import ExcelJS from 'exceljs';
 import { JSDOM } from 'jsdom';
+import { PDFParse } from 'pdf-parse';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { buildRevenueWorkbook } from '../apps/api/src/report-export.js';
 import { setupTestApp } from './support.js';
 
 test('Reports · phân quyền, validate kỳ báo cáo và múi giờ Asia/Ho_Chi_Minh', async (t) => {
@@ -156,6 +159,160 @@ test('Reports · thống kê khung giờ cao điểm theo giờ Việt Nam, kỳ
   assert.equal(bothDays.hours[23].visits, 1);
 });
 
+test('Reports · xuất báo cáo Excel (.xlsx) và PDF với phân quyền, tiếng Việt và kỳ rỗng', async (t) => {
+  const { api, base, db, login } = await setupTestApp(t);
+  const managerToken = await login('manager');
+  const waiterToken = await login('waiter');
+  const chefToken = await login('chef');
+  const cashierToken = await login('cashier');
+
+  const exportFile = (token: string | undefined, query: string) =>
+    fetch(`${base}/api/reports/export?${query}`, {
+      headers: {
+        Connection: 'close',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+
+  // Phân quyền & validate tham số
+  assert.equal((await exportFile(undefined, 'format=xlsx&from=2026-05-01&to=2026-05-02')).status, 401);
+  assert.equal((await exportFile(waiterToken, 'format=xlsx&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(chefToken, 'format=pdf&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(cashierToken, 'format=pdf&from=2026-05-01&to=2026-05-02')).status, 403);
+  assert.equal((await exportFile(managerToken, 'format=csv&from=2026-05-01&to=2026-05-02')).status, 400);
+  assert.equal((await exportFile(managerToken, 'format=xlsx&from=2026-05-02&to=2026-05-02')).status, 400);
+
+  // Kỳ rỗng -> cả .xlsx và .pdf đều trả về hợp lệ với thông báo kỳ rỗng
+  const emptyXlsxRes = await exportFile(managerToken, 'format=xlsx&from=2026-06-01&to=2026-06-02&group=day');
+  assert.equal(emptyXlsxRes.status, 200);
+  assert.equal(
+    emptyXlsxRes.headers.get('content-type'),
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  );
+  assert.match(emptyXlsxRes.headers.get('content-disposition') ?? '', /bao-cao-doanh-thu-2026-06-01-2026-06-02\.xlsx/);
+
+  const emptyWb = new ExcelJS.Workbook();
+  await emptyWb.xlsx.load(await emptyXlsxRes.arrayBuffer());
+  const emptySheet = emptyWb.getWorksheet('Doanh thu');
+  assert.ok(emptySheet);
+  const emptyRows = emptySheet.getSheetValues().flat().map((v) => String(v ?? ''));
+  assert.ok(emptyRows.some((v) => v.includes('Báo cáo doanh thu RestoHub')));
+  assert.ok(emptyRows.some((v) => v.includes('Không có hóa đơn đã thanh toán trong kỳ đã chọn.')));
+  assert.equal(emptyWb.getWorksheet('Khung giờ cao điểm')?.rowCount, 28); // 4 header/meta rows + 24 giờ
+
+  const emptyPdfRes = await exportFile(managerToken, 'format=pdf&from=2026-06-01&to=2026-06-02&group=day');
+  assert.equal(emptyPdfRes.status, 200);
+  assert.equal(emptyPdfRes.headers.get('content-type'), 'application/pdf');
+  const emptyPdfBytes = new Uint8Array(await emptyPdfRes.arrayBuffer());
+  assert.equal(Buffer.from(emptyPdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+
+  const emptyPdfParser = new PDFParse({ data: emptyPdfBytes });
+  const emptyPdfText = (await emptyPdfParser.getText()).text;
+  await emptyPdfParser.destroy();
+  assert.match(emptyPdfText, /RestoHub · Báo cáo doanh thu/);
+  assert.match(emptyPdfText, /Không có hóa đơn trong kỳ/);
+
+  // Nạp dữ liệu thật và đối chiếu với dashboard
+  const table = await api('/tables', 201, managerToken, { table_number: 'B01', capacity: 4 });
+  const cat = await api('/menu-categories', 201, managerToken, { name: 'Đặc sản' });
+  const dish = await api('/menu-items', 201, managerToken, {
+    code: 'DS01',
+    name: 'Phở bò đặc biệt',
+    category_id: cat.id,
+    sale_price: '75000',
+  });
+  const cashier = await api('/auth/me', 200, cashierToken);
+  const waiter = await api('/auth/me', 200, waiterToken);
+
+  const paidAt = '2026-05-10T05:00:00Z'; // 12:00+07
+  const v = (
+    await db.query<{ id: string }>(
+      'INSERT INTO table_visits(table_id, guest_count, opened_by, opened_at, closed_at) VALUES($1, 3, $2, $3, $3) RETURNING id',
+      [table.id, waiter.id, paidAt],
+    )
+  ).rows[0];
+  const ord = (
+    await db.query<{ id: string }>(
+      'INSERT INTO orders(code, request_id, request_hash, visit_id, created_by, created_at, sent_at) VALUES($1, $2, $3, $4, $5, $6, $6) RETURNING id',
+      [`ORD-${randomUUID().slice(0, 8)}`, randomUUID(), '0'.repeat(64), v.id, waiter.id, paidAt],
+    )
+  ).rows[0];
+  const oi = (
+    await db.query<{ id: string }>(
+      "INSERT INTO order_items(order_id, menu_item_id, item_name, quantity, unit_price, status) VALUES($1, $2, $3, 2, '75000', 'SERVED') RETURNING id",
+      [ord.id, dish.id, dish.name],
+    )
+  ).rows[0];
+  const inv = (
+    await db.query<{ id: string }>(
+      `INSERT INTO invoices(code, visit_id, table_number, subtotal, discount_amount, payment_method, paid_at, paid_by, checkout_request_id, quote_key)
+       VALUES($1, $2, 'B01', 150000, 0, 'QR', $3, $4, $5, $6) RETURNING id`,
+      [`HD-${randomUUID().slice(0, 8)}`, v.id, paidAt, cashier.id, randomUUID(), 'b'.repeat(64)],
+    )
+  ).rows[0];
+  await db.query(
+    "INSERT INTO invoice_items(invoice_id, order_item_id, item_name, quantity, unit_price) VALUES($1, $2, $3, 2, '75000')",
+    [inv.id, oi.id, dish.name],
+  );
+
+  const dashboard = await api('/reports/revenue?from=2026-05-10&to=2026-05-11&group=day', 200, managerToken);
+  assert.equal(dashboard.revenue, '150000');
+
+  const xlsxRes = await exportFile(managerToken, 'format=xlsx&from=2026-05-10&to=2026-05-11&group=day');
+  assert.equal(xlsxRes.status, 200);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(await xlsxRes.arrayBuffer());
+  const sheet = wb.getWorksheet('Doanh thu');
+  assert.ok(sheet);
+  const cells = sheet.getSheetValues().flat();
+  assert.ok(cells.includes('150000'));
+  assert.ok(cells.includes('Phở bò đặc biệt'));
+  assert.ok(cells.includes('Tổng doanh thu (VNĐ)'));
+
+  const pdfRes = await exportFile(managerToken, 'format=pdf&from=2026-05-10&to=2026-05-11&group=day');
+  assert.equal(pdfRes.status, 200);
+  assert.equal(pdfRes.headers.get('content-type'), 'application/pdf');
+  const pdfBytes = new Uint8Array(await pdfRes.arrayBuffer());
+  assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+  assert.ok(pdfBytes.byteLength > 1000);
+
+  const pdfParser = new PDFParse({ data: pdfBytes });
+  const pdfText = (await pdfParser.getText()).text;
+  await pdfParser.destroy();
+  assert.match(pdfText, /RestoHub · Báo cáo doanh thu/);
+  assert.match(pdfText, /150\.000/);
+  assert.match(pdfText, /Hóa đơn đã thanh toán/);
+  assert.match(pdfText, /Phở bò đặc biệt/);
+  assert.match(pdfText, /12:00–12:59\s+1 lượt/);
+
+  // Bảo toàn chính xác chuỗi số tiền vượt giới hạn Number.MAX_SAFE_INTEGER khi xuất Excel
+  const bigRevenue = '9007199254740993';
+  const bigBuf = await buildRevenueWorkbook({
+    from: '2026-05-10',
+    to: '2026-05-11',
+    group: 'day',
+    revenue: {
+      revenue: bigRevenue,
+      invoices: 1,
+      guests: '2',
+      occupied_tables: 0,
+      series: [{ period: '2026-05-10', revenue: bigRevenue, invoices: 1 }],
+      top_items: [],
+    },
+    peakHours: {
+      from: '2026-05-10',
+      to: '2026-05-11',
+      timezone: 'Asia/Ho_Chi_Minh',
+      unit: 'lượt phục vụ',
+      hours: Array.from({ length: 24 }, (_, hour) => ({ hour, visits: 0 })),
+    },
+  });
+  const bigWb = new ExcelJS.Workbook();
+  await bigWb.xlsx.load(new Uint8Array(bigBuf).buffer);
+  const bigCells = bigWb.getWorksheet('Doanh thu')?.getSheetValues().flat() ?? [];
+  assert.ok(bigCells.includes(bigRevenue));
+});
+
 test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 giờ, khớp dữ liệu và cập nhật khi đổi ngày', async (t) => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
     url: 'http://localhost:5173',
@@ -191,8 +348,24 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     Array.from({ length: 24 }, (_, hour) => ({ hour, visits: overrides[hour] ?? 0 }));
 
   let useUpdatedRange = false;
+  let lastExportUrl = '';
+  const prevCreateObjectURL = URL.createObjectURL;
+  const prevRevokeObjectURL = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:http://localhost:5173/mock-report';
+  URL.revokeObjectURL = () => undefined;
+
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input);
+    if (url.includes('/api/tables')) {
+      return new Response(JSON.stringify([]), { status: 200 });
+    }
+    if (url.includes('/api/reports/export?')) {
+      lastExportUrl = url;
+      return new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: { 'Content-Disposition': 'attachment; filename="report.xlsx"' },
+      });
+    }
     if (url.includes('/api/reports/revenue?')) {
       return new Response(
         JSON.stringify({
@@ -225,6 +398,7 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
     return new Response(JSON.stringify({ error: 'Not found' }), { status: 404 });
   }) as typeof fetch;
 
+  const { createRoot } = await import('react-dom/client');
   const adminModulePath = '../apps/web/src/admin.tsx';
   const { Reports } = (await import(adminModulePath)) as {
     Reports: React.ComponentType<{ refresh: number; reload: () => void }>;
@@ -245,6 +419,8 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
       Event: prevGlobals.Event,
       FormData: prevGlobals.FormData,
     });
+    URL.createObjectURL = prevCreateObjectURL;
+    URL.revokeObjectURL = prevRevokeObjectURL;
   });
 
   await act(async () => {
@@ -285,4 +461,24 @@ test('Reports · UI biểu đồ và bảng khung giờ cao điểm đủ 24 gi�
   });
 
   assertChartAndTableMatch({ 9: 4, 19: 7 });
+
+  // Đổi kỳ lọc trên form rồi bấm Xuất Excel ngay (chưa bấm Xem báo cáo) -> phải xuất đúng kỳ mới
+  const setInputValue = (el: HTMLInputElement, val: string) => {
+    Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, 'value')!.set!.call(el, val);
+    el.dispatchEvent(new win.Event('input', { bubbles: true }));
+    el.dispatchEvent(new win.Event('change', { bubbles: true }));
+  };
+  await act(async () => {
+    setInputValue(fromInput, '01/04/2026');
+    setInputValue(toInput, '15/04/2026');
+  });
+  const exportBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+    b.textContent?.includes('Xuất Excel'),
+  );
+  assert.ok(exportBtn);
+  await act(async () => {
+    exportBtn.click();
+  });
+  assert.match(lastExportUrl, /from=2026-04-01/);
+  assert.match(lastExportUrl, /to=2026-04-15/);
 });
