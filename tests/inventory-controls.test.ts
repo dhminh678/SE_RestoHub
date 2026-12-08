@@ -82,7 +82,7 @@ test('Inventory · delete racing receipt cannot leave hidden stock',async t=>{
   assert.ok(!saved.deleted_at || Number(saved.stock_qty)===0);
 });
 
-test('Inventory · migration 005 preserves old units, quantities, costs and image references',async t=>{
+test('Inventory · migrations 005/006 preserve existing data and allow only active codes to be unique',async t=>{
   const db=await PGlite.create({extensions:{btree_gist},parsers:{20:String,1700:String}});t.after(()=>db.close());
   for(const name of ['001_initial','002_menu_soft_delete','003_order_item_cancel_reason','004_ingredient_images'])
     await db.exec(await readFile(new URL(`../db/migrations/${name}.sql`,import.meta.url),'utf8'));
@@ -95,4 +95,45 @@ test('Inventory · migration 005 preserves old units, quantities, costs and imag
   await db.exec(await readFile(new URL('../db/migrations/005_ingredient_soft_delete.sql',import.meta.url),'utf8'));
   assert.deepEqual((await db.query('SELECT * FROM ingredients')).rows[0],{...before,deleted_at:null});
   assert.deepEqual((await db.query('SELECT * FROM stock_receipt_items')).rows,costBefore);
+  const after005=(await db.query('SELECT * FROM ingredients')).rows;
+  await db.exec(await readFile(new URL('../db/migrations/006_ingredient_active_code_unique.sql',import.meta.url),'utf8'));
+  assert.deepEqual((await db.query('SELECT * FROM ingredients')).rows,after005);
+  assert.deepEqual((await db.query('SELECT * FROM stock_receipt_items')).rows,costBefore);
+  await assert.rejects(db.query("INSERT INTO ingredients(code,name,unit) VALUES('OLD','Trùng mã đang dùng','kg')"),{code:'23505'});
+  await db.query("INSERT INTO ingredients(code,name,unit,deleted_at) VALUES('REUSE','Bản ghi cũ','kg',now())");
+  await db.query("INSERT INTO ingredients(code,name,unit) VALUES('REUSE','Bản ghi mới','g')");
+  assert.equal((await db.query<{count:string}>("SELECT count(*) AS count FROM ingredients WHERE code='REUSE'")).rows[0].count,'2');
+});
+
+test('Inventory · reusing deleted codes preserves history and active uniqueness under concurrent creation',async t=>{
+  const {api,db,base,login}=await setupTestApp(t);const manager=await login('manager'),chef=await login('chef');
+  const old=await api('/ingredients',201,manager,{code:'NL01',name:'Gạo cũ',unit:'kg'});
+  const receipt={request_id:randomUUID(),supplier_name:'NCC',items:[{ingredient_id:old.id,quantity:'1.234'}]};
+  await api('/stock-receipts',201,manager,receipt);
+  await api('/stock-issues',201,chef,{request_id:randomUUID(),reason:'Dùng hết',items:receipt.items});
+  await api(`/ingredients/${old.id}`,204,manager,undefined,'DELETE');
+  const deletedAt=(await db.query('SELECT deleted_at FROM ingredients WHERE id=$1',[old.id])).rows[0].deleted_at;
+  const replacement=await api('/ingredients',201,manager,{code:'nl01',name:'Gia vị mới',unit:'g'});
+  assert.notEqual(replacement.id,old.id);assert.equal(replacement.code,'NL01');assert.equal(replacement.stock_qty,'0.000');
+  await api('/ingredients',409,manager,{code:'NL01',name:'Trùng mã đang dùng',unit:'kg'});
+  const other=await api('/ingredients',201,manager,{code:'OTHER',name:'Khác',unit:'l'});
+  await api(`/ingredients/${other.id}`,409,manager,{code:'NL01'},'PATCH');
+  const stock=await api('/ingredients',200,chef);
+  assert.equal(stock.filter((item:any)=>item.code==='NL01').length,1);
+  assert.equal(stock.find((item:any)=>item.code==='NL01').name,'Gia vị mới');
+  for(const path of ['/stock-receipts','/stock-issues']) {
+    const history=await api(path,200,chef);
+    assert.equal(String(history[0].items[0].ingredient_id),old.id);
+    assert.equal(history[0].items[0].ingredient_name,'Gạo cũ');assert.equal(history[0].items[0].unit,'kg');
+  }
+  await api('/stock-receipts',200,manager,receipt);
+  assert.equal((await db.query('SELECT stock_qty FROM ingredients WHERE id=$1',[replacement.id])).rows[0].stock_qty,'0.000');
+  assert.deepEqual((await db.query('SELECT deleted_at FROM ingredients WHERE id=$1',[old.id])).rows[0].deleted_at,deletedAt);
+  await api(`/ingredients/${replacement.id}`,204,manager,undefined,'DELETE');
+  const headers={Authorization:`Bearer ${manager}`,'Content-Type':'application/json'};
+  const responses=await Promise.all(['NL01','nl01'].map(code=>fetch(`${base}/api/ingredients`,{
+    method:'POST',headers,body:JSON.stringify({code,name:'Tạo đồng thời',unit:'kg'}),
+  })));
+  assert.deepEqual(responses.map(response=>response.status).sort(),[201,409]);
+  assert.equal((await db.query("SELECT count(*) AS count FROM ingredients WHERE code='NL01' AND deleted_at IS NULL")).rows[0].count,'1');
 });

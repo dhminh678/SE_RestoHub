@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { StockCounts } from './stock-counts';
+import { stockQuantity } from './stock-quantity';
+import { useEffect, useRef, useState } from 'react';
 import { dateTime, request, uploadIngredientImage, useData } from './api';
 import type { Ingredient, StockLine, StockMove } from './types';
-import { DataState, Feedback, Field, FilterChips, formValues, Grid, Panel, useAction, type ScreenProps } from './ui';
+import { DataState, Feedback, Field, FilterChips, formValues, Grid, ModalDialog, Panel, useAction, type ScreenProps } from './ui';
 
 const units = [
   ['kg','kg – Gạo, thịt, rau củ, hải sản'],
@@ -11,34 +13,10 @@ const units = [
   ['vỉ','vỉ – Trứng'],
   ['bịch','bịch – Cá viên, xúc xích, nấm, rong biển, chả cá, tokbokki'],
 ] as const;
-const quantityFormat = new Intl.NumberFormat('vi-VN',{minimumFractionDigits:1,maximumFractionDigits:1});
-export const stockQuantity = (value:string | number) => quantityFormat.format(Number(value));
-
-function IngredientDialog({title,busy,onClose,children}: {title:string;busy:boolean;onClose:()=>void;children:ReactNode}) {
-  const dialogRef=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const dialog=dialogRef.current!;
-    const opener=document.activeElement as HTMLElement | null;
-    const previousOverflow=document.body.style.overflow;
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input[name="code"]')?.focus({preventScroll:true});
-    document.body.style.overflow='hidden';
-    return ()=>{
-      if(dialog.open) dialog.close();
-      document.body.style.overflow=previousOverflow;
-      if(opener?.isConnected) opener.focus({preventScroll:true});
-    };
-  },[]);
-  return <dialog ref={dialogRef} className="menu-editor-dialog ingredient-dialog" aria-label={title} aria-modal="true"
-    onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
-    <Panel title={title}>{children}</Panel>
-  </dialog>;
-}
-
 export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean}) {
   const data=useData<Ingredient[]>('/ingredients',refresh);
   const [tab,setTab]=useState('stock');
-  const [countOpened,setCountOpened]=useState(false);
+  const [countOpen,setCountOpen]=useState(false);
   const [term,setTerm]=useState('');
   const [lowOnly,setLowOnly]=useState(false);
   const [edit,setEdit]=useState<Ingredient | null>(null);
@@ -48,7 +26,6 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
   const [uploading,setUploading]=useState(false);
   const [uploadError,setUploadError]=useState<string | null>(null);
   const uploadSeq=useRef(0);
-  const [actual,setActual]=useState<Record<string,string>>({});
   const action=useAction(reload);
   const editorAction=useAction(reload);
 
@@ -104,13 +81,14 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
   return <>
     <Panel className="inventory-panel" title={manage ? 'Quản lý nguyên liệu' : 'Kho bếp'} description="Theo dõi tồn kho và lịch sử nhập xuất.">
       <FilterChips label="Khu vực kho" value={tab} change={(next)=>{setTab(next);if(next!=='stock')selectForEdit(null,false);}} items={[
-        {value:'stock',label:'Tồn kho'},...(manage ? [{value:'receipts',label:'Phiếu nhập'}] : []),{value:'issues',label:'Phiếu xuất'},
+        {value:'stock',label:'Tồn kho'},...(manage ? [{value:'receipts',label:'Phiếu nhập'}] : []),{value:'issues',label:'Phiếu xuất'},{value:'counts',label:'Kiểm kê'},
       ]}/>
       <Feedback busy={action.busy} error={action.error} message={action.message || (!editorOpen ? editorAction.message : '')}/>
       {tab==='stock' && <>
         <div className="inventory-toolbar">
           <Field label="Tìm nguyên liệu"><input type="search" value={term} onChange={(e)=>setTerm(e.target.value)} placeholder="Tên hoặc mã nguyên liệu…"/></Field>
           <label className="check"><input type="checkbox" checked={lowOnly} onChange={(e)=>setLowOnly(e.target.checked)}/> Chỉ nguyên liệu sắp hết</label>
+          <button type="button" className="secondary" disabled={!!data?.loading || !data?.value || !!data?.error} onClick={()=>setCountOpen(true)}>Kiểm kê kho</button>
           {manage && <button type="button" disabled={action.busy} onClick={()=>selectForEdit(null,true)}>Thêm nguyên liệu</button>}
         </div>
         <div className="inventory-summary">
@@ -118,13 +96,13 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
           <div><small>SẮP HẾT HÀNG</small><strong>{data?.value ? lowCount : '—'}</strong></div>
         </div>
         <Grid source={data} emptyMessage="Không có nguyên liệu phù hợp với bộ lọc."
-          columns={['Mã','Tên nguyên liệu','Đơn vị tính','Tồn kho','Trạng thái',...(manage ? [''] : [])]}
+          columns={['Mã','Tên nguyên liệu','Đơn vị tính','Tồn kho','Ngưỡng an toàn','Trạng thái',...(manage ? [''] : [])]}
           rows={filtered.map((item)=>[
             <span className="ingredient-code">{item.code}</span>,
             <div className="ingredient-name"><span className="ingredient-thumbnail"><span aria-hidden="true">{item.name.slice(0,1)}</span>
               {item.image_url && <img key={item.image_url} src={item.image_url} alt={item.name} loading="lazy" onError={(e)=>{e.currentTarget.hidden=true;}}/>}
             </span><strong>{item.name}</strong></div>,
-            item.unit,<strong>{stockQuantity(item.stock_qty)}</strong>,
+            item.unit,<strong>{stockQuantity(item.stock_qty)}</strong>,stockQuantity(item.safety_qty),
             <span className={`tag ${item.low_stock ? 'warning' : 'available'}`}>● {item.low_stock ? 'Sắp hết' : 'Ổn định'}</span>,
             ...(manage ? [<div className="actions"><button type="button" className="secondary" disabled={action.busy} aria-label={`Sửa ${item.name}`}
               onClick={()=>selectForEdit(item,true)}>Sửa</button>
@@ -132,14 +110,7 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
                 onClick={()=>{if(window.confirm(`Xóa nguyên liệu “${item.name}”? Lịch sử nhập/xuất vẫn được giữ lại.`))
                   void action.run(()=>request(`/ingredients/${item.id}`,undefined,'DELETE'),'Đã xóa nguyên liệu');}}>Xóa</button></div>] : []),
           ])}/>
-        {manage && <details className="stock-count" onToggle={(event)=>setCountOpened(event.currentTarget.open)}><summary>Kiểm kê và ngưỡng an toàn</summary>
-          {countOpened && <Grid columns={['Nguyên liệu','Ngưỡng an toàn','Thực đếm','Chênh lệch']} rows={filtered.map((item)=>[
-            item.name,stockQuantity(item.safety_qty),<input aria-label={`Thực đếm ${item.name}`} type="number" min="0" step=".001" value={actual[item.id] ?? ''}
-              onChange={(e)=>setActual({...actual,[item.id]:e.target.value})}/>,
-            actual[item.id] && Number(actual[item.id])>=0 ? stockQuantity(Number(actual[item.id])-Number(item.stock_qty)) : '—',
-          ])}/>}
-        </details>}
-        {manage && editorOpen && <IngredientDialog title={edit ? `Sửa nguyên liệu · ${edit.name}` : 'Thêm nguyên liệu'}
+        {manage && editorOpen && <ModalDialog className="ingredient-dialog" initialFocus='input[name="code"]' title={edit ? `Sửa nguyên liệu · ${edit.name}` : 'Thêm nguyên liệu'}
           busy={editorAction.busy || uploading} onClose={()=>selectForEdit(null,false)}>
           <Feedback busy={editorAction.busy} error={editorAction.error}/>
           <form key={edit?.id ?? 'new'} className="fields ingredient-editor" aria-busy={editorAction.busy || uploading} onSubmit={(e)=>{
@@ -172,11 +143,14 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
             <button type="button" className="secondary" disabled={editorAction.busy} onClick={()=>selectForEdit(null,false)}>Đóng</button>
           </form>
           <Feedback error={uploadError ?? undefined}/>
-        </IngredientDialog>}
+        </ModalDialog>}
       </>}
       {tab!=='stock' && <DataState source={data} retry={reload}/>}
     </Panel>
-    {tab!=='stock' && <StockPane key={tab} receiving={tab==='receipts'} ingredients={ingredients} refresh={refresh} reload={reload}/>}
+    {(tab==='receipts' || tab==='issues') && <StockPane key={tab} receiving={tab==='receipts'} ingredients={ingredients} refresh={refresh} reload={reload}/>}
+    {(tab==='counts' || countOpen) && <StockCounts ingredients={ingredients} manage={manage} refresh={refresh} reload={reload}
+      ready={!!data?.value && !data.loading && !data.error} showHistory={tab==='counts'} openCreate={countOpen} closeCreate={()=>setCountOpen(false)}
+      created={()=>{setCountOpen(false);setTab('counts');}}/>}
   </>;
 }
 

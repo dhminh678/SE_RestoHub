@@ -262,3 +262,36 @@ test('Inventory UI · Kitchen updates stock and rejects a selected ingredient re
   await ui.click('Tồn kho');await ui.waitFor(()=>ui.container.textContent?.includes('11,5')===true);
   assert.ok(!ui.container.querySelector('[aria-label="Sửa Nấm tạm"]'));
 });
+
+test('Inventory UI · show exact fractional stock and history in Manager and Kitchen',async t=>{
+  const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);const manager=f.sessions.manager.token;
+  const tiny=await ui.api('/ingredients',201,manager,{code:'TINY',name:'Tiêu lẻ',unit:'g'});
+  const fraction=await ui.api('/ingredients',201,manager,{code:'FRACTION',name:'Bột lẻ',unit:'kg'});
+  await ui.api('/stock-receipts',201,manager,{request_id:crypto.randomUUID(),supplier_name:'NCC phần lẻ',items:[
+    {ingredient_id:tiny.id,quantity:'0.005'},{ingredient_id:fraction.id,quantity:'1.234'},
+  ]});
+  await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Tiêu lẻ')===true);
+  const row=(name:string)=>[...ui.container.querySelectorAll('tbody tr')].find(item=>item.textContent?.includes(name));
+  assert.match(row('Tiêu lẻ')!.textContent!,/0,005/);
+  assert.match(row('Bột lẻ')!.textContent!,/1,234/);
+  assert.match(row('Gạo thơm')!.textContent!,/12,0/);
+  ui.window.confirm=()=>true;
+  await ui.act(async()=>ui.container.querySelector<HTMLButtonElement>('[aria-label="Xóa Tiêu lẻ"]')!.click());
+  await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')?.textContent?.includes('còn tồn kho')===true);
+  assert.match(row('Tiêu lẻ')!.textContent!,/0,005/);
+  await ui.click('Phiếu nhập');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Tiêu lẻ: 0,005 g')===true);
+  assert.ok(ui.container.textContent?.includes('Bột lẻ: 1,234 kg'));
+  await ui.mount(f.sessions.chef);await ui.click('Kho bếp');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Tiêu lẻ')===true);
+  assert.match(row('Tiêu lẻ')!.textContent!,/0,005/);assert.match(row('Bột lẻ')!.textContent!,/1,234/);
+  await ui.click('Phiếu xuất');await ui.click('Tạo phiếu xuất');
+  await ui.fill('Lý do xuất','Dùng hết phần lẻ');await ui.fill('Nguyên liệu',tiny.id);await ui.fill('Số lượng','0.005');
+  await ui.click('Ghi nhận phiếu');await ui.waitFor(()=>ui.field('Số lượng').value==='');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Tiêu lẻ: 0,005 g')===true);
+  await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');
+  await ui.waitFor(()=>row('Tiêu lẻ')?.textContent?.includes('0,0')===true);
+  await ui.act(async()=>ui.container.querySelector<HTMLButtonElement>('[aria-label="Xóa Tiêu lẻ"]')!.click());
+  await ui.waitFor(()=>!ui.container.querySelector('[aria-label="Xóa Tiêu lẻ"]'));
+});

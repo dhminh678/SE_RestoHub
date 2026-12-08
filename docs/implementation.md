@@ -22,7 +22,11 @@ Quản lý có thể đổi tên nhóm, xóa nhóm trống và xóa mềm món. 
 
 ## Kho và nguyên liệu
 
-Quản lý thêm/sửa nguyên liệu bằng hộp thoại, chọn một trong sáu đơn vị và xóa mềm nguyên liệu đã hết tồn. Quản lý/Kho bếp/KDS đồng bộ qua `INVENTORY_UPDATED_EVENT`; số lượng hiển thị một chữ số thập phân, không còn đơn giá hoặc giá trị tồn kho trên giao diện. Giữ lịch sử và độ chính xác dữ liệu cũ. Cần migration `005_ingredient_soft_delete.sql`; hợp đồng API, tương thích đơn vị cũ và thứ tự triển khai tại [inventory-controls.md](inventory-controls.md).
+Quản lý thêm/sửa nguyên liệu bằng hộp thoại, chọn một trong sáu đơn vị và xóa mềm nguyên liệu đã hết tồn. Quản lý/Kho bếp/KDS đồng bộ qua `INVENTORY_UPDATED_EVENT`; số lượng hiển thị từ một đến ba chữ số thập phân tùy phần lẻ, không còn đơn giá hoặc giá trị tồn kho trên giao diện. Giữ lịch sử và độ chính xác dữ liệu cũ. Mã đã xóa có thể tái sử dụng, lịch sử vẫn giữ ID cũ. Cần migration `005_ingredient_soft_delete.sql` và `006_ingredient_active_code_unique.sql`; hợp đồng API, tương thích đơn vị cũ và thứ tự triển khai tại [inventory-controls.md](inventory-controls.md).
+
+## Kiểm kê kho
+
+Bếp và Quản lý lập/sửa phiếu kiểm kê nháp; Quản lý xác nhận để điều chỉnh tồn. Dòng trống được bỏ qua, lịch sử ghi nhận số trước/sau và người xác nhận. Phiên bản tồn/phiếu chặn dữ liệu cũ và gửi lặp; phiếu đã xác nhận không sửa/xóa. Thay phần đối chiếu tạm trên màn hình bằng hộp thoại và tab Kiểm kê. Cần migration `007_stock_counts.sql`; xem [stock-counts.md](stock-counts.md).
 
 ## API và dữ liệu
 

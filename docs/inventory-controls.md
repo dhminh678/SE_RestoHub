@@ -4,7 +4,9 @@
 
 Quản lý mở hộp thoại khi thêm hoặc sửa nguyên liệu; hỗ trợ Tab, Escape và trả tiêu điểm về nút mở sau khi đóng. Khi lưu thất bại, hộp thoại giữ nội dung và ảnh đã chọn. Tải/thay/gỡ ảnh vẫn dùng `/api/ingredient-images`, cùng bucket Supabase theo thư mục `ingredients/` như trước.
 
-Quản lý và Bếp dùng chung giao diện tồn kho, lịch sử và biểu mẫu xuất. Bếp còn có biểu mẫu xuất nhanh tại KDS. Số tồn, ngưỡng hiển thị, chênh lệch kiểm kê và số lượng trong lịch sử dùng một chữ số thập phân theo `vi-VN`, ví dụ `12,0`, `3,5`. Việc làm tròn chỉ phục vụ hiển thị: CSDL/API và các ô nhập số lượng vẫn hỗ trợ ba chữ số thập phân để tránh làm mất số lượng đã lưu. Với số tồn rất nhỏ, cần kiểm tra số lượng gốc trước khi xuất; giá trị hiển thị `0,0` không nhất thiết là số tồn bằng không.
+Quản lý và Bếp dùng chung giao diện tồn kho, lịch sử và biểu mẫu xuất. Bếp còn có biểu mẫu xuất nhanh tại KDS. Số tồn, ngưỡng hiển thị, chênh lệch kiểm kê và số lượng trong lịch sử dùng tối thiểu một, tối đa ba chữ số thập phân theo `vi-VN`: `12,0`, `3,5`, `1,234`, `0,005`. Số lẻ nhỏ không còn bị hiển thị thành `0,0`. CSDL/API và các ô nhập số lượng vẫn hỗ trợ ba chữ số thập phân, không thay đổi số lượng đã lưu.
+
+Biểu mẫu món ăn và nguyên liệu dùng chung `ModalDialog` trong `ui.tsx`; mỗi biểu mẫu chọn trường nhận focus ban đầu. Modal dùng cơ chế focus/trap của `<dialog>` gốc, khóa cuộn, chặn Escape khi đang xử lý và trả focus về nút mở khi đóng.
 
 Không còn cột đơn giá, chỉ tiêu giá trị tồn kho hoặc ô nhập đơn giá trên phiếu nhập/xuất. Quyền nhập kho thuộc Quản lý; quyền xuất kho thuộc Quản lý và Bếp.
 
@@ -27,7 +29,8 @@ Người dùng phải chọn đơn vị; không suy ra từ tên. API tạo mớ
 
 - Có xác nhận hiển thị tên trước khi gửi yêu cầu; hủy xác nhận không ghi dữ liệu.
 - Nguyên liệu phải có số tồn **chính xác bằng 0**, không so sánh theo số đã làm tròn trên giao diện. Nếu còn tồn, API trả `409`, yêu cầu xuất hết trước.
-- Xóa mềm bằng `deleted_at`, giữ mã duy nhất và toàn bộ tham chiếu lịch sử, không xóa ảnh khỏi Storage ngay.
+- Xóa mềm bằng `deleted_at`, chỉ yêu cầu mã duy nhất giữa các nguyên liệu chưa xóa và giữ toàn bộ tham chiếu lịch sử, không xóa ảnh khỏi Storage ngay.
+- Sau khi xóa mềm có thể tạo nguyên liệu mới dùng lại mã đó; bản ghi mới có ID riêng. Lịch sử và retry phiếu cũ vẫn tham chiếu ID cũ, không chuyển sang nguyên liệu mới. Mã đang dùng vẫn bị chặn trùng kể cả khi hai người tạo cùng lúc.
 - Gửi lại DELETE trả `204`, không thay đổi mốc xóa ban đầu. ID chưa từng tồn tại trả `404`.
 - `/ingredients` loại nguyên liệu đã xóa ở cả Quản lý, Kho bếp và KDS; PATCH nguyên liệu đã xóa trả `404`.
 - Phiếu mới có nguyên liệu đã xóa trả `409`; toàn bộ phiếu được rollback. Khóa dòng nguyên liệu dùng chung với luồng nhập/xuất và đổi đơn vị để tránh xóa đồng thời tạo tồn ẩn.
@@ -44,7 +47,7 @@ API phát `INVENTORY_UPDATED_EVENT` cho `MANAGER` và `CHEF` sau commit khi tạ
 
 ## Sau khi merge
 
-1. Kiểm tra số thứ tự migration: patch dựa trên `main` tại `935c018`, dùng `005_ingredient_soft_delete.sql`. Nếu có migration mới vào main trước, đổi sang số kế tiếp và cập nhật test nâng cấp/tài liệu trước khi merge; không sửa migration đã chạy trên môi trường chung.
+1. Kiểm tra số thứ tự migration: patch dựa trên `main` tại `935c018`, gồm `005_ingredient_soft_delete.sql` và `006_ingredient_active_code_unique.sql`. Bản sửa review thêm `006`, giữ nguyên `005` để hỗ trợ CSDL đã chạy bản trước. Nếu có migration mới vào main trước, đổi sang số kế tiếp và cập nhật test nâng cấp/tài liệu trước khi merge; không sửa migration đã chạy trên môi trường chung.
 2. Cài dependency bằng `npm ci --include=dev` nếu cần; dừng API cũ rồi chạy migration trên đúng CSDL:
 
    ```powershell
@@ -59,25 +62,33 @@ Không thêm biến môi trường, không thay bucket ảnh. Migration không c
 
 ## Kiểm thử
 
-- `tests/inventory-controls.test.ts`: sáu đơn vị, tương thích dữ liệu cũ, event sau commit, quyền xóa, tồn khác 0, DELETE lặp, lịch sử, phiếu không giá, rollback, retry sau xóa, race nhập/xóa và nâng cấp từ 001–004.
-- `tests/inventory-ui.test.ts`: giữ kiểm thử tải/thay/gỡ ảnh; bổ sung hộp thoại, dropdown, làm tròn, xác nhận/hủy xóa, phiếu không gửi giá và đồng bộ Bếp khi Quản lý cập nhật/xóa nguyên liệu.
+- `tests/inventory-controls.test.ts`: sáu đơn vị, tương thích dữ liệu cũ, event sau commit, quyền xóa, tồn khác 0, DELETE lặp, lịch sử, phiếu không giá, rollback, retry sau xóa, race nhập/xóa, tái sử dụng mã, chặn mã trùng đang hoạt động, tạo đồng thời và nâng cấp từ 001–005.
+- `tests/inventory-ui.test.ts`: giữ kiểm thử tải/thay/gỡ ảnh; bổ sung hộp thoại, dropdown, hiển thị chính xác phần lẻ nhỏ, xác nhận/hủy xóa, phiếu không gửi giá và đồng bộ Bếp khi Quản lý cập nhật/xóa nguyên liệu.
 - `tests/inventory.test.ts`: tiếp tục kiểm tra nhập/xuất nguyên tử, khóa đơn vị, idempotency và lưu trữ ảnh.
 
 Kết quả thực thi được ghi trong phần bàn giao patch; CI GitHub và PostgreSQL 16 cần chạy lại trên PR.
 
 ### Kết quả kiểm tra cục bộ
 
-| Kiểm tra | Kết quả |
+| Kiểm tra bản sửa review | Kết quả |
 |---|---|
 | `npm run check` | Đạt |
 | `npm run build` | Đạt |
-| `node --import tsx --test --test-concurrency=2 tests/*.test.ts` | 99/99 đạt |
-| Trình duyệt Chromium headless, Quản lý 1440×900 | Hộp thoại, focus/Escape, tải ảnh và lưu đạt |
-| Hai phiên Quản lý/Bếp, Bếp 1024×768 | Nhận tồn thời gian thực, xuất không đơn giá, xóa và xem lịch sử đạt |
+| Bộ test kho và modal liên quan | 12/12 đạt |
+| `node --import tsx --test --test-concurrency=2 tests/*.test.ts` | 101/101 đạt |
+| Chromium headless, Quản lý 1440×900 và Bếp 1024×768 | Tồn `0,005`, lịch sử, tạo lại mã và focus/Escape của modal món/nguyên liệu đạt |
 
-Lần chạy `npm test` với mức song song mặc định có 95 test đạt và hai tiến trình tệp `catalog.test.ts`, `date-time.test.ts` bị dừng ở khoảng 30 giây, không có lỗi assertion kèm theo. Chưa xác định nguyên nhân; không ghi lần chạy đó là đạt. Chạy lại toàn bộ với `--test-concurrency=2` đạt 99/99. Cần xác nhận lại `npm test` trong CI PostgreSQL 16 trên PR; kiểm tra trình duyệt cục bộ dùng Chromium headless, chưa phải Chrome/Edge bản cài chính thức.
+Bản sửa không chạy lại `npm test` với mức song song mặc định. Lần chạy mặc định ở bản trước có hai tiến trình bị dừng; không ghi lần chạy đó là đạt.
+
+CI PostgreSQL 16 và Chrome/Edge bản cài chính thức chưa được xác nhận trong phiên làm việc này.
 
 Ảnh minh chứng:
 
 - [Hộp thoại Quản lý 1440×900](evidence/inventory-controls/manager-dialog-1440.png)
 - [Kho bếp 1024×768](evidence/inventory-controls/kitchen-stock-1024.png)
+
+- [Bản sửa review: Kho bếp hiển thị tồn nhỏ 0,005](evidence/inventory-controls/kitchen-fractional-stock-1024.png)
+
+## Phiếu kiểm kê
+
+Phần đối chiếu thực đếm tạm trước đây đã được thay bằng phiếu nháp, xác nhận điều chỉnh và lịch sử dùng chung Quản lý/Bếp. Chi tiết nghiệp vụ, API và migration `007_stock_counts.sql` tại [stock-counts.md](stock-counts.md).

@@ -619,3 +619,13 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 
 .ingredient-dialog .ingredient-editor { margin: 0; }
 .ingredient-dialog select { width: 100%; }
+
+.stock-count-dialog { width: min(1100px,calc(100% - 32px)); }
+.stock-count-dialog .table-scroll { max-height: 48dvh; overflow: auto; margin-block: 16px; }
+.stock-count-dialog input[type="number"] { min-width: 100px; max-width: 130px; }
+.stock-count-dialog td:last-child input { min-width: 150px; }
+.stock-count-actions { margin-block: 16px; flex-wrap: wrap; }
+.stock-count-meta { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 14px; }
+.stock-count-meta dt { color: var(--muted); font-size: 12px; }
+.stock-count-meta dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.error-text { color: #b91c1c; }

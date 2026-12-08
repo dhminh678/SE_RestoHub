@@ -1,3 +1,4 @@
+import { stockCountRoutes } from './stock-counts.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import type { Publish } from './catalog.js';
@@ -52,6 +53,7 @@ export function inventoryRoutes(db: Database, publish: Publish) {
         const { rowCount } = await tx.query(`
           SELECT 1 FROM stock_receipt_items WHERE ingredient_id=$1
           UNION ALL SELECT 1 FROM stock_issue_items WHERE ingredient_id=$1
+          UNION ALL SELECT 1 FROM stock_count_items d JOIN stock_counts c ON c.id=d.count_id WHERE d.ingredient_id=$1 AND c.status='CONFIRMED'
         `, [ingredientId]);
         if (rowCount) throw new HttpError(409,'Nguyên liệu đã phát sinh giao dịch. Đơn vị tính được giữ cố định');
       }
@@ -144,5 +146,6 @@ export function inventoryRoutes(db: Database, publish: Publish) {
       res.status(result.created ? 201 : 200).json(result.receipt);
     });
   }
+  router.use(stockCountRoutes(db,publish));
   return router;
 }
