@@ -211,3 +211,54 @@ test('Inventory UI · khóa nút lưu khi ảnh đang tải và đổi nguyên l
   assert.equal(ui.container.querySelector<HTMLImageElement>('img.menu-preview')?.src, chickenUrl);
   await ui.unmount();
 });
+
+test('Inventory UI · dialog, six units, one decimal, no prices and ingredient deletion',async t=>{
+  const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);
+  await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Gạo thơm')===true);
+  assert.ok(ui.container.textContent?.includes('12,0'));
+  assert.ok(!/Đơn giá|GIÁ TRỊ TỒN KHO/.test(ui.container.textContent!));
+  const opener=ui.button('Thêm nguyên liệu');opener.focus();await ui.click('Thêm nguyên liệu');
+  assert.ok(ui.container.querySelector<HTMLDialogElement>('dialog')?.open);
+  const unit=ui.field('Đơn vị tính') as HTMLSelectElement;
+  assert.deepEqual([...unit.options].filter(option=>option.value).map(option=>option.value),['kg','g','chai','l','vỉ','bịch']);
+  await ui.fill('Tên nguyên liệu','Gạo thử');assert.equal(unit.value,'');
+  await ui.fill('Mã nguyên liệu','NL88');await ui.fill('Đơn vị tính','vỉ');
+  await ui.act(async()=>ui.container.querySelector<HTMLFormElement>('.ingredient-editor')!.requestSubmit());
+  await ui.waitFor(()=>!ui.container.querySelector('dialog') && ui.container.textContent?.includes('Gạo thử')===true);
+  assert.ok(ui.window.document.activeElement===opener,'Focus returns to opener');
+  const item=(await ui.api('/ingredients',200,f.sessions.manager.token)).find((i:any)=>i.code==='NL88');
+  const clickDelete=async()=>{await ui.act(async()=>ui.container.querySelector<HTMLButtonElement>('[aria-label="Xóa Gạo thử"]')!.click());};
+  ui.window.confirm=()=>false;await clickDelete();assert.ok(ui.container.textContent?.includes('Gạo thử'));
+  ui.window.confirm=()=>true;await clickDelete();
+  await ui.waitFor(()=>!ui.container.querySelector('[aria-label="Xóa Gạo thử"]'));
+  assert.ok((await ui.db.query('SELECT deleted_at FROM ingredients WHERE id=$1',[item.id])).rows[0].deleted_at);
+  await ui.click('Phiếu nhập');await ui.click('Tạo phiếu nhập');
+  assert.ok(!ui.container.textContent?.includes('Đơn giá'));
+  await ui.fill('Nhà cung cấp','NCC không giá');await ui.fill('Nguyên liệu',f.ingredients[0].id);await ui.fill('Số lượng','1.25');
+  await ui.click('Ghi nhận phiếu');await ui.waitFor(()=>ui.field('Số lượng').value==='');
+  const sent=ui.requests.find(r=>r.path==='/api/stock-receipts' && r.body?.supplier_name==='NCC không giá');
+  assert.ok(sent);assert.ok(!('unit_cost' in sent.body.items[0]));
+});
+
+test('Inventory UI · Kitchen updates stock and rejects a selected ingredient removed by Manager',async t=>{
+  const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);
+  const manager=f.sessions.manager.token;
+  const temporary=await ui.api('/ingredients',201,manager,{code:'TEMP',name:'Nấm tạm',unit:'bịch'});
+  await ui.mount(f.sessions.chef);await ui.click('Kho bếp');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Nấm tạm')===true);
+  assert.ok(ui.container.textContent?.includes('12,0'));
+  assert.ok(!ui.container.querySelector('[aria-label="Xóa Nấm tạm"]'));
+  await ui.api('/stock-receipts',201,manager,{request_id:crypto.randomUUID(),supplier_name:'Đồng bộ',items:[{ingredient_id:f.ingredients[0].id,quantity:'0.5'}]});
+  await ui.waitFor(()=>ui.container.textContent?.includes('12,5')===true);
+  await ui.click('Phiếu xuất');await ui.click('Tạo phiếu xuất');
+  await ui.fill('Lý do xuất','Đang soạn');await ui.fill('Nguyên liệu',temporary.id);await ui.fill('Số lượng','1');
+  await ui.api(`/ingredients/${temporary.id}`,204,manager,undefined,'DELETE');
+  await ui.waitFor(()=>ui.container.textContent?.includes('Phiếu có nguyên liệu đã bị xóa')===true);
+  assert.equal(ui.button('Ghi nhận phiếu').disabled,true);
+  assert.equal(ui.field('Lý do xuất').value,'Đang soạn');assert.equal(ui.field('Số lượng').value,'1');
+  await ui.fill('Nguyên liệu',f.ingredients[0].id);await ui.click('Ghi nhận phiếu');
+  await ui.waitFor(()=>ui.field('Số lượng').value==='');
+  await ui.click('Tồn kho');await ui.waitFor(()=>ui.container.textContent?.includes('11,5')===true);
+  assert.ok(!ui.container.querySelector('[aria-label="Sửa Nấm tạm"]'));
+});

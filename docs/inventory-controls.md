@@ -1,0 +1,83 @@
+# Kho và nguyên liệu
+
+## Phạm vi
+
+Quản lý mở hộp thoại khi thêm hoặc sửa nguyên liệu; hỗ trợ Tab, Escape và trả tiêu điểm về nút mở sau khi đóng. Khi lưu thất bại, hộp thoại giữ nội dung và ảnh đã chọn. Tải/thay/gỡ ảnh vẫn dùng `/api/ingredient-images`, cùng bucket Supabase theo thư mục `ingredients/` như trước.
+
+Quản lý và Bếp dùng chung giao diện tồn kho, lịch sử và biểu mẫu xuất. Bếp còn có biểu mẫu xuất nhanh tại KDS. Số tồn, ngưỡng hiển thị, chênh lệch kiểm kê và số lượng trong lịch sử dùng một chữ số thập phân theo `vi-VN`, ví dụ `12,0`, `3,5`. Việc làm tròn chỉ phục vụ hiển thị: CSDL/API và các ô nhập số lượng vẫn hỗ trợ ba chữ số thập phân để tránh làm mất số lượng đã lưu. Với số tồn rất nhỏ, cần kiểm tra số lượng gốc trước khi xuất; giá trị hiển thị `0,0` không nhất thiết là số tồn bằng không.
+
+Không còn cột đơn giá, chỉ tiêu giá trị tồn kho hoặc ô nhập đơn giá trên phiếu nhập/xuất. Quyền nhập kho thuộc Quản lý; quyền xuất kho thuộc Quản lý và Bếp.
+
+## Đơn vị tính
+
+| Mã lưu | Lựa chọn hiển thị |
+|---|---|
+| `kg` | kg – Gạo, thịt, rau củ, hải sản |
+| `g` | g – Muối, tiêu, bột, gia vị, ớt |
+| `chai` | chai – Nước mắm, dầu ăn |
+| `l` | l – Sữa, nước sốt |
+| `vỉ` | vỉ – Trứng |
+| `bịch` | bịch – Cá viên, xúc xích, nấm, rong biển, chả cá, tokbokki |
+
+Người dùng phải chọn đơn vị; không suy ra từ tên. API tạo mới hoặc thay đổi đơn vị chỉ chấp nhận sáu mã trên. Khi nguyên liệu đã có giao dịch, đơn vị bị khóa như trước. Đơn vị tự do trong dữ liệu cũ không bị chuyển đổi: biểu mẫu sửa có lựa chọn giữ nguyên đơn vị cũ, API cho phép giữ nguyên khi sửa thông tin khác. Không thể dùng ngoại lệ này để tạo mới hoặc đổi sang một đơn vị ngoài danh sách.
+
+## Xóa nguyên liệu
+
+`DELETE /api/ingredients/:id` chỉ dành cho `MANAGER`.
+
+- Có xác nhận hiển thị tên trước khi gửi yêu cầu; hủy xác nhận không ghi dữ liệu.
+- Nguyên liệu phải có số tồn **chính xác bằng 0**, không so sánh theo số đã làm tròn trên giao diện. Nếu còn tồn, API trả `409`, yêu cầu xuất hết trước.
+- Xóa mềm bằng `deleted_at`, giữ mã duy nhất và toàn bộ tham chiếu lịch sử, không xóa ảnh khỏi Storage ngay.
+- Gửi lại DELETE trả `204`, không thay đổi mốc xóa ban đầu. ID chưa từng tồn tại trả `404`.
+- `/ingredients` loại nguyên liệu đã xóa ở cả Quản lý, Kho bếp và KDS; PATCH nguyên liệu đã xóa trả `404`.
+- Phiếu mới có nguyên liệu đã xóa trả `409`; toàn bộ phiếu được rollback. Khóa dòng nguyên liệu dùng chung với luồng nhập/xuất và đổi đơn vị để tránh xóa đồng thời tạo tồn ẩn.
+- Phiếu đang soạn giữ các dòng và thông tin đã nhập, báo nguyên liệu đã xóa và khóa nút ghi nhận cho tới khi bỏ dòng hoặc chọn lại.
+- Retry phiếu đã ghi nhận với cùng `request_id` và cùng payload vẫn trả bản ghi cũ, không trừ/cộng tồn lần nữa, kể cả khi nguyên liệu đã xóa.
+
+## Hợp đồng phiếu và đồng bộ
+
+`POST /api/stock-receipts` nhận `request_id`, `supplier_name`, `note` tùy chọn và `items: [{ingredient_id, quantity}]`. Không cần `unit_cost`. Backend ghi `0` vào cột giá cũ để giữ tương thích schema; client cũ gửi giá vẫn được kiểm tra và xử lý như trước. Không ghi đè giá lịch sử. Retry phải giữ payload gốc, gồm giá nếu lần đầu có gửi.
+
+`GET /api/stock-receipts` và `GET /api/stock-issues` bổ sung `ingredient_name`, `unit` vào từng dòng, không trả `unit_cost`. JOIN vẫn lấy thông tin nguyên liệu đã xóa, nên lịch sử không bị thay tên bằng ID khi nguyên liệu biến mất khỏi danh sách hoạt động.
+
+API phát `INVENTORY_UPDATED_EVENT` cho `MANAGER` và `CHEF` sau commit khi tạo/sửa/xóa nguyên liệu hoặc ghi nhận phiếu mới. Payload là `{ingredient_id, deleted?}` hoặc `{movement_id, kind: 'RECEIPT' | 'ISSUE'}`. Gửi lặp DELETE/phiếu không phát lại. Workspace tải lại dữ liệu, giữ trạng thái phiếu đang soạn; listener được dọn khi unmount. Kết nối lại và polling 30 giây tiếp tục tải dữ liệu như trước.
+
+## Sau khi merge
+
+1. Kiểm tra số thứ tự migration: patch dựa trên `main` tại `935c018`, dùng `005_ingredient_soft_delete.sql`. Nếu có migration mới vào main trước, đổi sang số kế tiếp và cập nhật test nâng cấp/tài liệu trước khi merge; không sửa migration đã chạy trên môi trường chung.
+2. Cài dependency bằng `npm ci --include=dev` nếu cần; dừng API cũ rồi chạy migration trên đúng CSDL:
+
+   ```powershell
+   node --env-file=.env scripts/migrate.mjs
+   ```
+
+3. Khởi động API mới, sau đó triển khai frontend cùng thay đổi API. Local: `npm run dev`. Demo trong bộ nhớ: `npm run demo` tự chạy tất cả migration.
+4. Trên môi trường Render/Supabase, chạy migration với `DATABASE_URL` của môi trường đó trước backend mới. Không chạy lại seed để khôi phục các nguyên liệu vừa xóa.
+5. Kiểm tra hai phiên Quản lý/Bếp: thêm nguyên liệu có ảnh, nhập kho không giá, xuất hết, xóa rồi kiểm tra lịch sử; một phiên Bếp đang soạn phiếu phải thấy cảnh báo khi nguyên liệu bị xóa.
+
+Không thêm biến môi trường, không thay bucket ảnh. Migration không chuyển đơn vị, làm tròn dữ liệu hoặc xóa giá lịch sử.
+
+## Kiểm thử
+
+- `tests/inventory-controls.test.ts`: sáu đơn vị, tương thích dữ liệu cũ, event sau commit, quyền xóa, tồn khác 0, DELETE lặp, lịch sử, phiếu không giá, rollback, retry sau xóa, race nhập/xóa và nâng cấp từ 001–004.
+- `tests/inventory-ui.test.ts`: giữ kiểm thử tải/thay/gỡ ảnh; bổ sung hộp thoại, dropdown, làm tròn, xác nhận/hủy xóa, phiếu không gửi giá và đồng bộ Bếp khi Quản lý cập nhật/xóa nguyên liệu.
+- `tests/inventory.test.ts`: tiếp tục kiểm tra nhập/xuất nguyên tử, khóa đơn vị, idempotency và lưu trữ ảnh.
+
+Kết quả thực thi được ghi trong phần bàn giao patch; CI GitHub và PostgreSQL 16 cần chạy lại trên PR.
+
+### Kết quả kiểm tra cục bộ
+
+| Kiểm tra | Kết quả |
+|---|---|
+| `npm run check` | Đạt |
+| `npm run build` | Đạt |
+| `node --import tsx --test --test-concurrency=2 tests/*.test.ts` | 99/99 đạt |
+| Trình duyệt Chromium headless, Quản lý 1440×900 | Hộp thoại, focus/Escape, tải ảnh và lưu đạt |
+| Hai phiên Quản lý/Bếp, Bếp 1024×768 | Nhận tồn thời gian thực, xuất không đơn giá, xóa và xem lịch sử đạt |
+
+Lần chạy `npm test` với mức song song mặc định có 95 test đạt và hai tiến trình tệp `catalog.test.ts`, `date-time.test.ts` bị dừng ở khoảng 30 giây, không có lỗi assertion kèm theo. Chưa xác định nguyên nhân; không ghi lần chạy đó là đạt. Chạy lại toàn bộ với `--test-concurrency=2` đạt 99/99. Cần xác nhận lại `npm test` trong CI PostgreSQL 16 trên PR; kiểm tra trình duyệt cục bộ dùng Chromium headless, chưa phải Chrome/Edge bản cài chính thức.
+
+Ảnh minh chứng:
+
+- [Hộp thoại Quản lý 1440×900](evidence/inventory-controls/manager-dialog-1440.png)
+- [Kho bếp 1024×768](evidence/inventory-controls/kitchen-stock-1024.png)
