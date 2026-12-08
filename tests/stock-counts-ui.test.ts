@@ -90,3 +90,61 @@ test('Stock count UI · stock changing while editor is open rejects save and pre
   assert.equal((await ui.api('/stock-counts',200,manager)).length,0);
   await ui.click('Đóng');assert.equal(ui.container.querySelector('dialog'),null);
 });
+
+test('Stock count UI · deleted blank rows disappear after removal or stock refresh without losing counted rows',async t=>{
+  const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);const manager=f.sessions.manager.token;
+  const rice=(await ui.api('/ingredients',200,manager)).find((item:any)=>item.id===f.ingredients[0].id);
+  const temporary=await ui.api('/ingredients',201,manager,{code:'TEMP',name:'Nguyên liệu bỏ',unit:'g'});
+  const draft=await ui.api('/stock-counts',201,manager,{request_id:randomUUID(),note:'Giữ ghi chú',items:[
+    {ingredient_id:rice.id,stock_version:rice.stock_version,actual_qty:'11'},
+    {ingredient_id:temporary.id,stock_version:temporary.stock_version,actual_qty:'0'},
+  ]});
+  await ui.api(`/ingredients/${temporary.id}`,204,manager,undefined,'DELETE');
+  await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');await ui.click('Kiểm kê');await openCount(ui,draft.code);
+  await ui.waitFor(()=>!ui.button('Sửa phiếu kiểm kê').disabled);await ui.click('Sửa phiếu kiểm kê');
+  const removedInput=()=>ui.container.querySelector<HTMLInputElement>('dialog [aria-label="Thực đếm Nguyên liệu bỏ"]');
+  assert.equal(removedInput()?.disabled,true);assert.equal(removedInput()?.value,'0.000');
+  await ui.click('Bỏ dòng đã xóa');assert.equal(removedInput(),null);
+  assert.equal(ui.container.querySelector<HTMLInputElement>('dialog [aria-label="Thực đếm Gạo thơm"]')!.value,'11.000');
+  await ui.click('Đóng');await ui.click('Sửa phiếu kiểm kê');assert.ok(removedInput());
+  await ui.click('Lấy tồn mới để kiểm đếm lại');await ui.waitFor(()=>!removedInput());
+  assert.equal(ui.field('Ghi chú kiểm kê').value,'Giữ ghi chú');
+  assert.equal(ui.container.querySelector<HTMLInputElement>('dialog [aria-label="Thực đếm Gạo thơm"]')!.value,'11.000');
+  assert.equal((await ui.api(`/stock-counts/${draft.id}`,200,manager)).items.length,2,'Refreshing the form does not write the draft');
+  await ui.click('Lưu nháp kiểm kê');await ui.waitFor(()=>!ui.container.querySelector('dialog'));
+  const saved=await ui.api(`/stock-counts/${draft.id}`,200,manager);
+  assert.equal(saved.items.length,1);assert.equal(saved.items[0].ingredient_id,rice.id);assert.equal(saved.items[0].actual_qty,'11.000');
+});
+
+test('Stock count UI · missing reasons block confirmation until a line reason, common note or zero difference resolves it',async t=>{
+  const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);const manager=f.sessions.manager.token;
+  const rice=(await ui.api('/ingredients',200,manager)).find((item:any)=>item.id===f.ingredients[0].id);
+  const draft=await ui.api('/stock-counts',201,manager,{request_id:randomUUID(),note:'   ',items:[
+    {ingredient_id:rice.id,stock_version:rice.stock_version,actual_qty:'11',reason:'   '},
+  ]});
+  await ui.mount(f.sessions.manager);await ui.click('Kho nguyên liệu');await ui.click('Kiểm kê');await openCount(ui,draft.code);
+  const confirm=()=>ui.button('Xác nhận kiểm kê');
+  const hint=()=>ui.container.querySelector('[id="'+confirm().getAttribute('aria-describedby')+'"]');
+  assert.equal(confirm().disabled,true);assert.match(hint()?.textContent ?? '',/Sửa phiếu kiểm kê/);
+  let prompts=0;ui.window.confirm=()=>{prompts++;return true;};await ui.click('Xác nhận kiểm kê');
+  assert.equal(prompts,0);assert.equal(ui.requests.filter(request=>request.path.endsWith('/confirm')).length,0);
+  const edit=async()=>{await ui.waitFor(()=>!ui.button('Sửa phiếu kiểm kê').disabled);await ui.click('Sửa phiếu kiểm kê');};
+  const reason=async(value:string)=>{
+    const input=ui.container.querySelector<HTMLInputElement>('dialog [aria-label="Nguyên nhân Gạo thơm"]')!;
+    await ui.act(async()=>{
+      Object.getOwnPropertyDescriptor(ui.window.HTMLInputElement.prototype,'value')!.set!.call(input,value);
+      input.dispatchEvent(new ui.window.Event('input',{bubbles:true}));
+    });
+  };
+  const save=async()=>{await ui.click('Lưu nháp kiểm kê');await ui.waitFor(()=>!ui.container.querySelector('dialog'));};
+  await edit();await reason('Hao hụt sơ chế');await save();await ui.waitFor(()=>!confirm().disabled);
+  assert.equal(confirm().hasAttribute('aria-describedby'),false);
+  await edit();await reason('');await ui.fill('Ghi chú kiểm kê','Kiểm kê cuối ca');await save();
+  await ui.waitFor(()=>ui.container.querySelector('.stock-count-meta')?.textContent?.includes('Kiểm kê cuối ca')===true && !confirm().disabled);
+  await edit();await reason('   ');await ui.fill('Ghi chú kiểm kê','   ');await save();
+  await ui.waitFor(()=>confirm().disabled && !!hint());
+  await edit();await fillCount(ui,'Gạo thơm','12');await save();await ui.waitFor(()=>!confirm().disabled);
+  assert.equal(confirm().hasAttribute('aria-describedby'),false);
+  await ui.click('Xác nhận kiểm kê');await ui.waitFor(()=>![...ui.container.querySelectorAll('button')].some(button=>button.textContent==='Xác nhận kiểm kê'));
+  assert.equal(prompts,1);assert.equal((await ui.api('/ingredients',200,manager))[0].stock_qty,'12.000');
+});

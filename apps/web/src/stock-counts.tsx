@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { dateTime, getSession, request, useData } from './api';
 import { stockDifference, stockQuantity } from './stock-quantity';
 import type { Ingredient, StockCount, StockCountDetails, StockCountItem } from './types';
@@ -58,7 +58,7 @@ function CountEditor({ingredients,count,onClose,onSaved}: {
       },'');
     }}>
       <fieldset className="stock-form-fields" disabled={action.busy}>
-        <Grid columns={['Mã / Nguyên liệu','Đơn vị','Tồn hệ thống','Thực đếm','Chênh lệch','Nguyên nhân']} rows={rows.map(row=>[
+        <Grid columns={['Mã / Nguyên liệu','Đơn vị','Tồn hệ thống','Thực đếm','Chênh lệch','Nguyên nhân']} rows={rows.filter(row=>!row.deleted || row.actual_qty.trim()!=='').map(row=>[
           <span>{row.ingredient_code} · {row.ingredient_name}{row.deleted && <strong className="error-text"> · Đã xóa</strong>}</span>,row.unit,
           stockQuantity(row.expected_qty),
           <div className="actions"><input aria-label={`Thực đếm ${row.ingredient_name}`} type="number" min="0" step=".001" value={row.actual_qty}
@@ -81,6 +81,9 @@ function CountEditor({ingredients,count,onClose,onSaved}: {
 function CountDetails({id,manage,refresh,reload,onEdit,ready}:ScreenProps & {id:string;manage:boolean;ready:boolean;onEdit:(count:StockCountDetails)=>void}) {
   const data=useData<StockCountDetails>(`/stock-counts/${id}`,refresh);const action=useAction(reload);
   const pending=useRef<{key:string;id:string} | null>(null);const count=data?.value;
+  const reasonHintId=useId();
+  const missingReasons=!!count && count.status==='DRAFT' && !count.note.trim()
+    && count.items.some(item=>Number(item.difference_qty)!==0 && !item.reason.trim());
   const mayEdit=count?.status==='DRAFT' && (manage || count.created_by===getSession()?.user.id);
   const busy=!ready || action.busy || !!data?.loading || !!data?.error;
   return <Panel title={count?`Chi tiết kiểm kê · ${count.code}`:'Chi tiết kiểm kê'}>
@@ -95,9 +98,13 @@ function CountDetails({id,manage,refresh,reload,onEdit,ready}:ScreenProps & {id:
       <Grid columns={['Mã / Nguyên liệu','Đơn vị','Tồn trước','Thực đếm / Tồn sau','Chênh lệch','Nguyên nhân']}
         rows={count.items.map(item=>[`${item.ingredient_code} · ${item.ingredient_name}`,item.unit,stockQuantity(item.expected_qty),
           stockQuantity(item.actual_qty),stockQuantity(item.difference_qty),item.reason || count.note || '—'])}/>
+      {manage && missingReasons && <p className="notice" role="status" id={reasonHintId}>
+        Phiếu có chênh lệch chưa ghi nguyên nhân. Chọn “Sửa phiếu kiểm kê” để bổ sung nguyên nhân từng dòng hoặc ghi chú chung trước khi xác nhận.
+      </p>}
       <div className="actions stock-count-actions">
         {mayEdit && <button type="button" className="secondary" disabled={busy} onClick={()=>onEdit(count)}>Sửa phiếu kiểm kê</button>}
-        {manage && count.status==='DRAFT' && <button type="button" disabled={busy} onClick={()=>{
+        {manage && count.status==='DRAFT' && <button type="button" disabled={busy || missingReasons} aria-describedby={missingReasons?reasonHintId:undefined} onClick={()=>{
+          if(missingReasons)return;
           if(!window.confirm(`Xác nhận phiếu ${count.code}? Tồn kho sẽ được điều chỉnh theo số thực đếm. Phiếu đã xác nhận không thể sửa.`))return;
           const key=`${count.id}:${count.version}`;
           if(pending.current?.key!==key)pending.current={key,id:crypto.randomUUID()};

@@ -8,7 +8,7 @@ Chức năng này bổ sung cho hai patch Kho trước đó, bao gồm sửa rev
 2. Nhập số thực đếm cho các nguyên liệu đã kiểm tra. Ô bỏ trống được bỏ qua; nhập `0` là xác nhận đã đếm và số thực tế bằng 0. Mỗi phiếu cần ít nhất một dòng và tối đa 500 dòng.
 3. Ghi nguyên nhân tại dòng hoặc ghi chú chung, rồi **Lưu nháp kiểm kê**. Tồn kho chưa thay đổi. Số lượng hỗ trợ ba chữ số thập phân; danh sách dùng `12,0`, `1,234`, `0,005`.
 4. Trên tab **Kiểm kê**, bấm **Xem phiếu** để đối chiếu số trước, thực đếm, chênh lệch và người lập. Bếp chỉ sửa nháp của mình; Quản lý sửa được mọi nháp.
-5. Quản lý bấm **Xác nhận kiểm kê**, đọc hộp thoại và xác nhận. Nếu có chênh lệch, cần nguyên nhân ở từng dòng hoặc ghi chú chung. Bếp không có quyền xác nhận.
+5. Quản lý bấm **Xác nhận kiểm kê**, đọc hộp thoại và xác nhận. Nếu có chênh lệch, cần nguyên nhân ở từng dòng hoặc ghi chú chung. Khi còn thiếu, màn hình nhắc chọn **Sửa phiếu kiểm kê** và khóa nút xác nhận; bổ sung lý do hoặc ghi chú chung sẽ mở lại nút. Phiếu không có chênh lệch không bắt buộc lý do. Backend vẫn kiểm tra lại. Bếp không có quyền xác nhận.
 6. Hệ thống điều chỉnh tồn theo số thực đếm trong một transaction và phát cập nhật cho Quản lý/Bếp. Số tồn bằng hoặc dưới ngưỡng an toàn vẫn báo Sắp hết; ngưỡng không tự thay đổi.
 7. Phiếu đã xác nhận giữ người/thời điểm xác nhận và các dòng trước–sau; không được sửa/xóa. Khi phát hiện sai sót, lập phiếu kiểm kê tiếp theo với lý do điều chỉnh.
 
@@ -21,7 +21,7 @@ Kho không bị khóa trong thời gian người dùng nhập form hoặc giữ 
 - Lúc mở form, giữ snapshot số tồn và phiên bản; cập nhật Socket.IO không âm thầm thay snapshot hoặc số thực đếm đang nhập.
 - API từ chối lưu/xác nhận khi snapshot không còn phù hợp. Toàn bộ transaction được rollback, không điều chỉnh một phần phiếu.
 - Trong **Sửa phiếu kiểm kê**, bấm **Lấy tồn mới để kiểm đếm lại**. Dòng có phiên bản thay đổi được cập nhật snapshot và xóa số thực đếm để người dùng kiểm đếm lại. Những dòng không đổi và ghi chú được giữ.
-- Dòng đã xóa được cảnh báo; có thể bỏ khỏi phiếu. Nguyên liệu mới dùng lại mã cũ có ID riêng, không thay thế dòng lịch sử.
+- Dòng đã xóa còn số thực đếm được cảnh báo; có thể bỏ khỏi phiếu. Khi bỏ dòng hoặc lấy tồn mới làm số thực đếm của dòng đã xóa thành trống, dòng đó được ẩn khỏi bảng. Đây chỉ là thay đổi form; lưu nháp mới cập nhật các dòng trong CSDL. Nguyên liệu mới dùng lại mã cũ có ID riêng, không thay thế dòng lịch sử.
 - Nếu người khác sửa cùng phiếu, phiên bản phiếu khác sẽ bị từ chối; đóng và mở lại phiếu để lấy bản hiện hành.
 
 ## API
@@ -94,6 +94,13 @@ Trên Render/Supabase, chạy migration trên đúng DATABASE_URL trước backe
 
 Nếu có migration `007_*` khác đã vào nhánh chung, đổi migration mới này sang số kế tiếp và cập nhật tham chiếu test/tài liệu trước khi áp dụng. Giữ nguyên migration đã chạy.
 
+## Lưu ý khi merge
+
+- Nhánh tính năng hiện có `005_ingredient_soft_delete.sql`, `006_ingredient_active_code_unique.sql`, `007_stock_counts.sql`. Đồng bộ `main` và kiểm tra các số thứ tự 005–007 có bị nhánh khác sử dụng trước khi merge.
+- Chỉ đổi số/tên file chưa được áp dụng, đồng thời cập nhật tham chiếu trong test/tài liệu và giữ đúng thứ tự phụ thuộc. Không đổi tên hoặc sửa nội dung migration đã chạy rồi chạy lại như migration mới. Nếu các môi trường có lịch sử migration khác nhau, cần đối chiếu schema thực tế trước khi ghép.
+- Bản sửa giao diện review không thêm hoặc thay đổi migration.
+- `.github/workflows/ci.yml` đã cấu hình PostgreSQL 16, Node.js 24, `npm ci --include=dev`, `npm run check`, `npm run build`, `npm run db:migrate` và `npm test` với `TEST_DATABASE_URL`. Chờ kết quả xanh trên đúng commit PR sau khi ghép nhánh; kết quả cục bộ không thay cho CI.
+
 ## Kiểm chứng
 
 - `tests/stock-counts.test.ts`: phân quyền, validation, phiếu một phần, idempotency, quyền sửa nháp, chốt tăng/giảm, bất biến lịch sử, cạnh tranh, rollback, snapshot đã đổi, nhập/xuất có số ròng bằng 0, nâng cấp từ 001–006.
@@ -115,3 +122,20 @@ Không chạy lại `npm test` với mức song song mặc định trong bản n
 - [Quản lý xác nhận và xem lịch sử 1440×900](evidence/stock-counts/manager-confirmed-count-1440.png)
 - [Bếp nhận số tồn chính xác sau xác nhận](evidence/stock-counts/chef-updated-stock-1024.png)
 - [Giữ form và báo tồn thay đổi trong lúc kiểm kê](evidence/stock-counts/manager-stale-count-1440.png)
+
+## Bản sửa review giao diện
+
+Patch `RestoHub_Stock_Counts_UI_Review_Fixes.patch` áp dụng sau `RestoHub_Stock_Counts.patch` trên nhánh đã có chức năng kiểm kê. Chỉ sửa hiển thị dòng đã xóa, hướng dẫn/khóa xác nhận thiếu lý do, kiểm thử và tài liệu; không cần chạy thêm migration.
+
+```powershell
+git apply --check RestoHub_Stock_Counts_UI_Review_Fixes.patch
+git apply RestoHub_Stock_Counts_UI_Review_Fixes.patch
+npm run dev
+```
+
+Kết quả riêng của bản sửa review:
+
+- `npm run check`, `npm run build`: đạt.
+- `node --import tsx --test --test-concurrency=2 tests/stock-counts.test.ts tests/stock-counts-ui.test.ts`: 11/11 đạt, gồm hai test mới cho dòng đã xóa và kiểm tra lý do trước xác nhận.
+- Chromium headless ở Quản lý 1440×900 và Bếp 1024×768: hướng dẫn/khóa xác nhận khi thiếu lý do, ẩn dòng đã xóa khi làm mới tồn, giữ dòng đã đếm và mở lại xác nhận khi thêm ghi chú: đạt.
+- Chưa chạy lại toàn bộ suite hoặc xác nhận CI PostgreSQL 16 cho bản sửa này. Bảng 110/110 ở trên là kết quả của bản kiểm kê ban đầu.
