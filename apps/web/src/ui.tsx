@@ -1,4 +1,4 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 export const HeaderSlot = createContext<HTMLElement | null>(null);
@@ -7,6 +7,30 @@ export const HeaderSlot = createContext<HTMLElement | null>(null);
 export function HeaderActions({ children }: { children: ReactNode }) {
   const target = useContext(HeaderSlot);
   return target ? createPortal(children, target) : <>{children}</>;
+}
+
+export function ModalDialog({title,busy,onClose,children,initialFocus='input,select,button',className=''}: {
+  title:string; busy:boolean; onClose:()=>void; children:ReactNode; initialFocus?:string; className?:string;
+}) {
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    if (!dialog) return;
+    const opener=document.activeElement as HTMLElement | null;
+    const previousOverflow=document.body.style.overflow;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>(initialFocus)?.focus({preventScroll:true});
+    document.body.style.overflow='hidden';
+    return ()=>{
+      if (dialog.open) dialog.close();
+      document.body.style.overflow=previousOverflow;
+      if (opener?.isConnected) opener.focus({preventScroll:true});
+    };
+  },[initialFocus]);
+  return <dialog ref={dialogRef} className={`modal-dialog menu-editor-dialog ${className}`} aria-label={title} aria-modal="true"
+    onCancel={event=>{event.preventDefault();if(!busy)onClose();}}>
+    <Panel title={title}>{children}</Panel>
+  </dialog>;
 }
 
 export type ScreenProps = { refresh: number; reload: () => void };

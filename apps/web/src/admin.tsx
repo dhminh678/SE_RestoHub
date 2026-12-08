@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { currency, downloadFile, request, uploadMenuImage, useData } from './api';
 import { calendarDate, parseDate } from './date-time';
 import { Icon, type IconName } from './icons';
 import type { Employee,MenuCategory,MenuDetails,PeakHoursReport,Report,Role,Table } from './types';
-import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,useAction,type ScreenProps } from './ui';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,ModalDialog,Panel,useAction,type ScreenProps } from './ui';
 
 export const roles: Record<Role,string> = { MANAGER:'Quản lý', WAITER:'Phục vụ', CHEF:'Bếp / Pha chế', CASHIER:'Thu ngân' };
 
@@ -37,30 +37,6 @@ export function Staff({refresh,reload}:ScreenProps) {
       <button className="secondary" onClick={()=>setEdit(user)}>Sửa</button>,
     ])}/>
   </Panel>;
-}
-
-function MenuEditor({title,busy,onClose,children}: {
-  title:string; busy:boolean; onClose:()=>void; children:ReactNode;
-}) {
-  const dialogRef=useRef<HTMLDialogElement>(null);
-  useEffect(()=>{
-    const dialog=dialogRef.current;
-    if (!dialog) return;
-    const opener=document.activeElement as HTMLElement | null;
-    const previousOverflow=document.body.style.overflow;
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input[name="name"]')?.focus({preventScroll:true});
-    document.body.style.overflow='hidden';
-    return ()=>{
-      if (dialog.open) dialog.close();
-      document.body.style.overflow=previousOverflow;
-      if (opener?.isConnected) opener.focus({preventScroll:true});
-    };
-  },[]);
-  return <dialog ref={dialogRef} className="menu-editor-dialog" aria-label={title} aria-modal="true" onCancel={event=>{
-    event.preventDefault();
-    if (!busy) onClose();
-  }}><Panel title={title}>{children}</Panel></dialog>;
 }
 
 export function MenuAdmin({refresh,reload}:ScreenProps) {
@@ -173,7 +149,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         </div>
       </article>)}</div>
     </Panel>
-    {editorOpen && <MenuEditor title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'} busy={action.busy || uploading} onClose={()=>selectForEdit(null,false)}>
+    {editorOpen && <ModalDialog initialFocus='input[name="name"]' title={edit ? `Sửa món · ${edit.name}` : 'Thêm món mới'} busy={action.busy || uploading} onClose={()=>selectForEdit(null,false)}>
       <form key={edit?.id ?? 'new'} className="fields" aria-busy={action.busy || uploading} onSubmit={(e)=>{
         e.preventDefault();const form=e.currentTarget;const body=formValues(form);
         void action.run(async()=>{
@@ -205,7 +181,7 @@ export function MenuAdmin({refresh,reload}:ScreenProps) {
         <button type="button" className="secondary" disabled={action.busy || uploading} onClick={()=>selectForEdit(null,false)}>Đóng</button>
       </form>
       <Feedback error={uploadError ?? action.error}/>
-    </MenuEditor>}
+    </ModalDialog>}
   </>;
 }
 

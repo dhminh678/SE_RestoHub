@@ -20,6 +20,14 @@ Giao diện và bản in dùng `dd/mm/yyyy HH:mm`, hệ 24 giờ theo `Asia/Ho_C
 
 Quản lý có thể đổi tên nhóm, xóa nhóm trống và xóa mềm món. Phiếu đang soạn cảnh báo món không còn phục vụ, đơn đã gửi và hóa đơn lịch sử tiếp tục hoạt động. Cần chạy migration `002_menu_soft_delete.sql` trước backend mới. API, quy tắc xóa và hướng dẫn triển khai nằm trong [menu-management.md](menu-management.md).
 
+## Kho và nguyên liệu
+
+Quản lý thêm/sửa nguyên liệu bằng hộp thoại, chọn một trong sáu đơn vị và xóa mềm nguyên liệu đã hết tồn. Quản lý/Kho bếp/KDS đồng bộ qua `INVENTORY_UPDATED_EVENT`; số lượng hiển thị từ một đến ba chữ số thập phân tùy phần lẻ, không còn đơn giá hoặc giá trị tồn kho trên giao diện. Giữ lịch sử và độ chính xác dữ liệu cũ. Mã đã xóa có thể tái sử dụng, lịch sử vẫn giữ ID cũ. Cần migration `005_ingredient_soft_delete.sql` và `006_ingredient_active_code_unique.sql`; hợp đồng API, tương thích đơn vị cũ và thứ tự triển khai tại [inventory-controls.md](inventory-controls.md).
+
+## Kiểm kê kho
+
+Bếp và Quản lý lập/sửa phiếu kiểm kê nháp; Quản lý xác nhận để điều chỉnh tồn. Dòng trống được bỏ qua, lịch sử ghi nhận số trước/sau và người xác nhận. Phiên bản tồn/phiếu chặn dữ liệu cũ và gửi lặp; phiếu đã xác nhận không sửa/xóa. Thay phần đối chiếu tạm trên màn hình bằng hộp thoại và tab Kiểm kê. Cần migration `007_stock_counts.sql`; xem [stock-counts.md](stock-counts.md).
+
 ## API và dữ liệu
 
 - API nằm dưới `/api`. Đăng nhập qua `POST /api/auth/login`, gửi token bằng `Authorization: Bearer <token>` cho các yêu cầu tiếp theo. Socket.IO dùng `auth.token` khi kết nối.

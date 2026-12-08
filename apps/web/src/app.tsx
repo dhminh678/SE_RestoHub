@@ -175,6 +175,7 @@ function Workspace({
     });
     for (const event of [
       "MENU_UPDATED_EVENT",
+      "INVENTORY_UPDATED_EVENT",
       "TABLE_UPDATED_EVENT",
       "NEW_ORDER_EVENT",
       "ORDER_ITEM_UPDATED_EVENT",

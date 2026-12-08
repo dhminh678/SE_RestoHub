@@ -6,6 +6,7 @@
 
 - [Tài liệu thiết kế](docs/design.md) và [đối chiếu phạm vi triển khai](docs/implementation.md)
 - [Kiến trúc hệ thống](docs/architecture.md)
+- [Kiểm kê và điều chỉnh tồn kho](docs/stock-counts.md)
 - [Backlog hoàn thiện](docs/RestoHub_Issue_Backlog.md)
 - [Quy trình Git của nhóm](docs/git-workflow.md)
 - [Hướng dẫn làm việc trong repository](AGENTS.md)
@@ -16,7 +17,7 @@
 |---|---|
 | `apps/web/src` | Frontend React, Vite, TypeScript; giao diện theo vai trò (`admin.tsx`, `service.tsx`, `kitchen.tsx`, `cashier.tsx`, `inventory.tsx`, `vouchers.tsx`), kiểu dữ liệu dùng chung, API client và Socket.IO client. |
 | `apps/api/src` | Backend Express, TypeScript, JWT/RBAC, Socket.IO, các module nghiệp vụ và truy cập PostgreSQL. |
-| `db/migrations` | Migration tạo lược đồ PostgreSQL, gồm 18 bảng nghiệp vụ, ràng buộc và chỉ mục. |
+| `db/migrations` | Migration tạo lược đồ PostgreSQL, gồm các bảng nghiệp vụ, ràng buộc và chỉ mục. |
 | `scripts` | Script migration (`migrate.mjs`), nạp dữ liệu mẫu (`seed.mjs`), tạo tài khoản Quản lý ban đầu (`bootstrap.mjs`) và chạy demo không cần Docker (`demo.mjs`). |
 | `tests` | Kiểm thử tích hợp HTTP, Socket.IO và cơ sở dữ liệu: luồng tổng thể (`workflow.test.ts`) cùng các bộ test theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`) và helper `support.ts`. |
 | `.github` | Mẫu Issue/PR và GitHub Actions CI kiểm tra TypeScript, build, migration và kiểm thử PostgreSQL 16. |
