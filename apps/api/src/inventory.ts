@@ -63,13 +63,14 @@ export function inventoryRoutes(db: Database) {
     const fk = receiving ? 'receipt_id' : 'issue_id';
     router.get(path,read,async (_req,res) => {
       res.json((await db.query(`
-        SELECT h.*, (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.ingredient_id) FROM ${detail} d WHERE d.${fk}=h.id) AS items
-        FROM ${table} h ORDER BY h.id DESC LIMIT 100
+        SELECT h.*, e.full_name AS created_by_name,
+          (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.ingredient_id) FROM ${detail} d WHERE d.${fk}=h.id) AS items
+        FROM ${table} h LEFT JOIN employees e ON e.id=h.created_by ORDER BY h.id DESC LIMIT 100
       `)).rows);
     });
     router.post(path, receiving ? manage : read, async (req,res) => {
       const b = receiving
-        ? header.extend({ note, supplier_name: text(160), items: z.array(line.extend({ unit_cost: money })).min(1).max(100) }).parse(req.body)
+        ? header.extend({ note, supplier_name: text(160), items: z.array(line.extend({ unit_cost: money.default('0') })).min(1).max(100) }).parse(req.body)
         : header.extend({ reason: text(1000), items: z.array(line).min(1).max(100) }).parse(req.body);
       const ordered = [...b.items].sort((a,b) => a.ingredient_id.length-b.ingredient_id.length
         || a.ingredient_id.localeCompare(b.ingredient_id));

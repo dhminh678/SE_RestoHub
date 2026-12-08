@@ -85,12 +85,14 @@ export type Ingredient = {
   low_stock: boolean;
   image_url: string | null;
 };
-export type StockLine = { ingredient_id: string; quantity: string; unit_cost: string; key: number };
+export type StockLine = { ingredient_id: string; quantity: string; key: number };
 export type StockMove = {
   id: string;
   code: string;
   created_at: string;
+  created_by_name?: string | null;
   supplier_name?: string;
+  note?: string | null;
   reason?: string;
   items: { ingredient_id: string | number; quantity: string | number }[];
 };

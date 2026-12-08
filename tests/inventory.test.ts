@@ -114,7 +114,11 @@ test('Inventory · nhập kho, xuất kho nguyên tử (rollback khi vượt t�
   stock = await api('/ingredients', 200, managerToken);
   assert.equal(Number(stock[0].stock_qty), 3.25);
   assert.equal(Number(stock[1].stock_qty), 0.5);
-  assert.equal((await api('/stock-receipts', 200, chefToken))[0].items.length, 2);
+  const receipts = await api('/stock-receipts', 200, chefToken);
+  assert.equal(receipts[0].items.length, 2);
+  assert.ok(receipts[0].created_by_name);
+  const issues = await api('/stock-issues', 200, chefToken);
+  assert.ok(issues[0].created_by_name);
 });
 
 test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/, phân quyền và lưu/thay/gỡ URL', async (t) => {

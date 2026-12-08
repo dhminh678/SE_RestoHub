@@ -140,49 +140,79 @@ export function Inventory({refresh,reload,manage}: ScreenProps & {manage:boolean
 
 export function StockPane({receiving,ingredients,refresh,reload,initiallyOpen=false}: ScreenProps & {receiving:boolean;ingredients:Ingredient[];initiallyOpen?:boolean}) {
   const [formOpen,setFormOpen]=useState(initiallyOpen);
-  const [lines,setLines]=useState<StockLine[]>([{ingredient_id:'',quantity:'',unit_cost:'',key:0}]);
+  const [historyTerm,setHistoryTerm]=useState('');
+  const [lines,setLines]=useState<StockLine[]>([{ingredient_id:'',quantity:'',key:0}]);
   const nextKey=useRef(1);
   const pending=useRef<{key:string;id:string} | null>(null);
   const action=useAction(reload);
   const path=receiving ? '/stock-receipts' : '/stock-issues';
   const moves=useData<StockMove[]>(path,refresh);
   const updateLine=(key:number,change:Partial<StockLine>)=>setLines((current)=>current.map((line)=>line.key===key ? {...line,...change} : line));
+  const selectedIds=new Set(lines.map((line)=>line.ingredient_id).filter(Boolean));
+  const byId=new Map(ingredients.map((item)=>[item.id,item]));
+  const query=historyTerm.trim().toLowerCase();
+  const filteredMoves=(moves?.value ?? []).filter((move)=>{
+    if (!query) return true;
+    const itemNames=move.items.map((line)=>byId.get(String(line.ingredient_id))?.name ?? '').join(' ');
+    return [move.code,move.supplier_name,move.reason,move.note,move.created_by_name,itemNames]
+      .filter(Boolean).join(' ').toLowerCase().includes(query);
+  });
   return <Panel title={receiving ? 'Phiếu nhập kho' : 'Phiếu xuất kho'} description={receiving ? 'Ghi nhận nguyên liệu nhập từ nhà cung cấp.' : 'Ghi nhận nguyên liệu sử dụng và lý do xuất.'}
     actions={<button type="button" className="secondary" disabled={action.busy} onClick={()=>setFormOpen(!formOpen)}>
       {formOpen ? 'Đóng biểu mẫu phiếu' : receiving ? 'Tạo phiếu nhập' : 'Tạo phiếu xuất'}</button>}>
     <Feedback busy={action.busy} error={action.error} message={action.message}/>
     <form hidden={!formOpen} aria-busy={action.busy} onSubmit={(e)=>{
       e.preventDefault();const form=e.currentTarget;const body=formValues(form);
-      const payload=receiving ? {supplier_name:body.context,items:lines.map(({ingredient_id,quantity,unit_cost})=>({ingredient_id,quantity,unit_cost}))}
+      const payload=receiving
+        ? {supplier_name:body.context,...(body.note?.trim() ? {note:body.note.trim()} : {}),items:lines.map(({ingredient_id,quantity})=>({ingredient_id,quantity}))}
         : {reason:body.context,items:lines.map(({ingredient_id,quantity})=>({ingredient_id,quantity}))};
       const key=path+JSON.stringify(payload);
       if (pending.current?.key!==key) pending.current={key,id:crypto.randomUUID()};
       const requestId=pending.current.id;
       void action.run(async()=>{
         await request(path,{...payload,request_id:requestId});
-        pending.current=null;form.reset();setLines([{ingredient_id:'',quantity:'',unit_cost:'',key:nextKey.current++}]);
-      });
+        pending.current=null;form.reset();setLines([{ingredient_id:'',quantity:'',key:nextKey.current++}]);
+      },receiving ? 'Đã ghi nhận phiếu nhập kho' : 'Đã ghi nhận phiếu xuất kho');
     }}>
       <fieldset className="stock-form-fields" disabled={action.busy}>
-        <Field label={receiving ? 'Nhà cung cấp' : 'Lý do xuất'}><input name="context" required/></Field>
-        {lines.map((line)=><div className="fields stock-line" key={line.key}>
-          <Field label="Nguyên liệu"><select required value={line.ingredient_id} onChange={(e)=>updateLine(line.key,{ingredient_id:e.target.value})}>
-            <option value="">Chọn nguyên liệu</option>{ingredients.map((item)=><option key={item.id} value={item.id}>{item.name} · {item.unit}</option>)}
-          </select></Field>
-          <Field label="Số lượng"><input type="number" min=".001" step=".001" required value={line.quantity} onChange={(e)=>updateLine(line.key,{quantity:e.target.value})}/></Field>
-          {receiving && <Field label="Đơn giá nhập"><input required type="number" min="0" step="1" value={line.unit_cost} onChange={(e)=>updateLine(line.key,{unit_cost:e.target.value})}/></Field>}
-          {lines.length>1 && <button type="button" className="secondary" onClick={()=>setLines((current)=>current.filter((item)=>item.key!==line.key))}>Bỏ dòng</button>}
-        </div>)}
+        <div className="fields">
+          <Field label={receiving ? 'Nhà cung cấp' : 'Lý do xuất'}><input name="context" required/></Field>
+          {receiving && <Field label="Ghi chú"><input name="note" maxLength={1000} placeholder="Số hóa đơn, ghi chú thêm…"/></Field>}
+        </div>
+        {lines.map((line)=>{
+          const selected=byId.get(line.ingredient_id);
+          const qtyNum=Number(line.quantity);
+          const hasQty=line.quantity.trim()!=='' && Number.isFinite(qtyNum) && qtyNum>0;
+          const nextStock=selected && hasQty ? Number(selected.stock_qty)+(receiving ? qtyNum : -qtyNum) : null;
+          return <div className="fields stock-line" key={line.key}>
+            <Field label="Nguyên liệu"><select required value={line.ingredient_id} onChange={(e)=>updateLine(line.key,{ingredient_id:e.target.value})}>
+              <option value="">Chọn nguyên liệu</option>{ingredients.map((item)=><option key={item.id} value={item.id}
+                disabled={item.id!==line.ingredient_id && selectedIds.has(item.id)}>{item.name} · {item.unit} (Tồn: {item.stock_qty})</option>)}
+            </select></Field>
+            <Field label="Số lượng"><input type="number" min=".001" step=".001" required value={line.quantity} onChange={(e)=>updateLine(line.key,{quantity:e.target.value})}/></Field>
+            {selected && <small className={nextStock!==null && nextStock<0 ? 'error' : 'muted'}>
+              Tồn: {selected.stock_qty} {selected.unit}
+              {nextStock!==null && ` → Sau ${receiving ? 'nhập' : 'xuất'}: ${Math.round(nextStock*1000)/1000} ${selected.unit}`}
+              {nextStock!==null && nextStock<0 && ' (vượt tồn)'}
+            </small>}
+            {lines.length>1 && <button type="button" className="secondary" onClick={()=>setLines((current)=>current.filter((item)=>item.key!==line.key))}>Bỏ dòng</button>}
+          </div>;
+        })}
         <div className="actions"><button type="button" className="secondary" onClick={()=>setLines((current)=>[
-          ...current,{ingredient_id:'',quantity:'',unit_cost:'',key:nextKey.current++},
+          ...current,{ingredient_id:'',quantity:'',key:nextKey.current++},
         ])}>Thêm dòng</button><button type="submit">{action.busy ? 'Đang ghi nhận…' : 'Ghi nhận phiếu'}</button></div>
       </fieldset>
     </form>
     <h3>Lịch sử</h3>
-    <Grid source={moves} emptyMessage={receiving ? 'Chưa có phiếu nhập kho.' : 'Chưa có phiếu xuất kho.'}
-      columns={['Mã','Thời điểm','Nhà cung cấp / Lý do','Chi tiết']} rows={(moves?.value ?? []).map((move)=>[
-        move.code,dateTime(move.created_at),move.supplier_name ?? move.reason,move.items.map((line)=>{
-          const ingredient=ingredients.find((item)=>item.id===String(line.ingredient_id));
+    <div className="inventory-toolbar">
+      <Field label="Tìm phiếu"><input type="search" value={historyTerm} onChange={(e)=>setHistoryTerm(e.target.value)} placeholder="Mã phiếu, NCC / lý do, người lập, nguyên liệu…"/></Field>
+    </div>
+    <Grid source={moves} emptyMessage={query ? 'Không có phiếu phù hợp với bộ lọc.' : receiving ? 'Chưa có phiếu nhập kho.' : 'Chưa có phiếu xuất kho.'}
+      columns={['Mã','Thời điểm','Người lập','Nhà cung cấp / Lý do','Chi tiết']} rows={filteredMoves.map((move)=>[
+        move.code,dateTime(move.created_at),move.created_by_name ?? '—',
+        <>{move.supplier_name ?? move.reason}{move.note && <small>{move.note}</small>}</>,
+        move.items.map((line)=>{
+          const ingredient=byId.get(String(line.ingredient_id));
           return `${ingredient?.name ?? line.ingredient_id}: ${line.quantity} ${ingredient?.unit ?? ''}`;
         }).join(' · '),
       ])}/>
