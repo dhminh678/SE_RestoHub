@@ -42,7 +42,7 @@ test('Inventory · danh mục nguyên liệu, cảnh báo tồn thấp và khóa
     supplier_name: 'Nông sản A',
     items: [{ ingredient_id: rice.id, quantity: '10.000', unit_cost: '25000' }],
   });
-  await api(`/ingredients/${rice.id}`, 409, managerToken, { unit: 'bao' }, 'PATCH');
+  await api(`/ingredients/${rice.id}`, 409, managerToken, { unit: 'g' }, 'PATCH');
 
   items = await api('/ingredients', 200, chefToken);
   assert.equal(items[0].low_stock, false);

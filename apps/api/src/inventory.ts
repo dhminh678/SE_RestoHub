@@ -1,5 +1,7 @@
+import { stockCountRoutes } from './stock-counts.js';
 import { Router } from 'express';
 import { z } from 'zod';
+import type { Publish } from './catalog.js';
 import { permit } from './auth.js';
 import type { Database } from './db.js';
 import { HttpError, id, lockRequest, makeCode, money, note, requireRow, text } from './http.js';
@@ -8,10 +10,13 @@ const qty = z.string().regex(/^\d{1,11}(\.\d{1,3})?$/);
 const line = z.object({ ingredient_id: id, quantity: qty.refine((value) => Number(value)>0) });
 const header = z.object({ request_id: z.uuid() });
 
-export function inventoryRoutes(db: Database) {
+const unit = z.enum(['kg','g','chai','l','vỉ','bịch'], { error: 'Đơn vị tính chỉ nhận kg, g, chai, l, vỉ hoặc bịch' });
+
+export function inventoryRoutes(db: Database, publish: Publish) {
   const router = Router();
   const read = permit('MANAGER','CHEF');
   const manage = permit('MANAGER');
+  const changed = (data: object) => publish('INVENTORY_UPDATED_EVENT',data,['MANAGER','CHEF']);
   const ingredientBase = {
     code: text(24),
     name: text(120),
@@ -21,30 +26,34 @@ export function inventoryRoutes(db: Database) {
   };
   const createIngredient = z.object({
     ...ingredientBase,
+    unit,
     safety_qty: ingredientBase.safety_qty.default('0'),
     image_url: ingredientBase.image_url.default(null),
   });
   const updateIngredient = z.object(ingredientBase).partial();
   router.get('/ingredients', read, async (_req,res) => {
-    res.json((await db.query('SELECT *,stock_qty<=safety_qty AS low_stock FROM ingredients ORDER BY code')).rows);
+    res.json((await db.query('SELECT *,stock_qty<=safety_qty AS low_stock FROM ingredients WHERE deleted_at IS NULL ORDER BY code')).rows);
   });
   router.post('/ingredients', manage, async (req,res) => {
     const b = createIngredient.parse(req.body);
-    const { rows } = await db.query(
+    const saved = await db.transaction(async tx => (await tx.query(
       'INSERT INTO ingredients(code,name,unit,safety_qty,image_url) VALUES($1,$2,$3,$4,$5) RETURNING *',
       [b.code.toUpperCase(),b.name,b.unit,b.safety_qty,b.image_url],
-    );
-    res.status(201).json(rows[0]);
+    )).rows[0]);
+    changed({ingredient_id:saved.id});
+    res.status(201).json(saved);
   });
   router.patch('/ingredients/:id', manage, async (req,res) => {
     const b = updateIngredient.parse(req.body);
     const ingredientId = id.parse(req.params.id);
     const saved = await db.transaction(async (tx) => {
-      const current = requireRow((await tx.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE',[ingredientId])).rows[0]);
-      if (b.unit && b.unit !== current.unit) {
+      const current = requireRow((await tx.query('SELECT * FROM ingredients WHERE id=$1 AND deleted_at IS NULL FOR UPDATE',[ingredientId])).rows[0]);
+      if (b.unit !== undefined && b.unit !== current.unit) {
+        unit.parse(b.unit);
         const { rowCount } = await tx.query(`
           SELECT 1 FROM stock_receipt_items WHERE ingredient_id=$1
           UNION ALL SELECT 1 FROM stock_issue_items WHERE ingredient_id=$1
+          UNION ALL SELECT 1 FROM stock_count_items d JOIN stock_counts c ON c.id=d.count_id WHERE d.ingredient_id=$1 AND c.status='CONFIRMED'
         `, [ingredientId]);
         if (rowCount) throw new HttpError(409,'Nguyên liệu đã phát sinh giao dịch. Đơn vị tính được giữ cố định');
       }
@@ -54,7 +63,20 @@ export function inventoryRoutes(db: Database) {
           image_url=CASE WHEN $6 THEN $7 ELSE image_url END WHERE id=$1 RETURNING *
       `, [ingredientId,b.code?.toUpperCase(),b.name,b.unit,b.safety_qty,b.image_url !== undefined,b.image_url])).rows[0];
     });
+    changed({ingredient_id:ingredientId});
     res.json(saved);
+  });
+  router.delete('/ingredients/:id', manage, async (req,res) => {
+    const ingredientId = id.parse(req.params.id);
+    const deleted = await db.transaction(async tx => {
+      const current = requireRow((await tx.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE',[ingredientId])).rows[0]);
+      if (current.deleted_at) return false;
+      if (Number(current.stock_qty) !== 0) throw new HttpError(409,'Nguyên liệu còn tồn kho. Hãy xuất hết tồn trước khi xóa');
+      await tx.query('UPDATE ingredients SET deleted_at=now() WHERE id=$1',[ingredientId]);
+      return true;
+    });
+    if (deleted) changed({ingredient_id:ingredientId,deleted:true});
+    res.sendStatus(204);
   });
   for (const receiving of [true,false]) {
     const path = receiving ? '/stock-receipts' : '/stock-issues';
@@ -63,13 +85,13 @@ export function inventoryRoutes(db: Database) {
     const fk = receiving ? 'receipt_id' : 'issue_id';
     router.get(path,read,async (_req,res) => {
       res.json((await db.query(`
-        SELECT h.*, (SELECT jsonb_agg(to_jsonb(d) ORDER BY d.ingredient_id) FROM ${detail} d WHERE d.${fk}=h.id) AS items
+        SELECT h.*, (SELECT jsonb_agg((to_jsonb(d) - 'unit_cost') || jsonb_build_object('ingredient_name',i.name,'unit',i.unit) ORDER BY d.ingredient_id) FROM ${detail} d JOIN ingredients i ON i.id=d.ingredient_id WHERE d.${fk}=h.id) AS items
         FROM ${table} h ORDER BY h.id DESC LIMIT 100
       `)).rows);
     });
     router.post(path, receiving ? manage : read, async (req,res) => {
       const b = receiving
-        ? header.extend({ note, supplier_name: text(160), items: z.array(line.extend({ unit_cost: money })).min(1).max(100) }).parse(req.body)
+        ? header.extend({ note, supplier_name: text(160), items: z.array(line.extend({ unit_cost: money.default('0') })).min(1).max(100) }).parse(req.body)
         : header.extend({ reason: text(1000), items: z.array(line).min(1).max(100) }).parse(req.body);
       const ordered = [...b.items].sort((a,b) => a.ingredient_id.length-b.ingredient_id.length
         || a.ingredient_id.localeCompare(b.ingredient_id));
@@ -103,6 +125,7 @@ export function inventoryRoutes(db: Database) {
         const saved = rows[0];
         for (const item of ordered) {
           const ingredient = requireRow((await tx.query('SELECT * FROM ingredients WHERE id=$1 FOR UPDATE',[item.ingredient_id])).rows[0]);
+          if (ingredient.deleted_at) throw new HttpError(409,`${ingredient.name} đã bị xóa. Hãy bỏ hoặc chọn nguyên liệu khác`);
           const operator = receiving ? '+' : '-';
           const update = await tx.query(`
             UPDATE ingredients SET stock_qty=stock_qty${operator}$2::numeric
@@ -119,8 +142,10 @@ export function inventoryRoutes(db: Database) {
         }
         return { receipt: saved, created: true };
       });
+      if (result.created) changed({movement_id:result.receipt.id,kind:receiving ? 'RECEIPT' : 'ISSUE'});
       res.status(result.created ? 201 : 200).json(result.receipt);
     });
   }
+  router.use(stockCountRoutes(db,publish));
   return router;
 }

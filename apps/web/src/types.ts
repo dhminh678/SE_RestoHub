@@ -81,18 +81,19 @@ export type Ingredient = {
   name: string;
   unit: string;
   stock_qty: string;
+  stock_version: string;
   safety_qty: string;
   low_stock: boolean;
   image_url: string | null;
 };
-export type StockLine = { ingredient_id: string; quantity: string; unit_cost: string; key: number };
+export type StockLine = { ingredient_id: string; quantity: string; key: number };
 export type StockMove = {
   id: string;
   code: string;
   created_at: string;
   supplier_name?: string;
   reason?: string;
-  items: { ingredient_id: string | number; quantity: string | number }[];
+  items: { ingredient_id: string | number; quantity: string | number; ingredient_name: string; unit: string }[];
 };
 
 export type Report = {
@@ -124,3 +125,16 @@ export type Voucher = {
   valid_until: string;
   is_active: boolean;
 };
+
+
+export type StockCount = {
+  id:string; code:string; created_at:string; updated_at:string; created_by:string; created_by_name:string;
+  note:string; status:'DRAFT' | 'CONFIRMED'; version:number;
+  confirmed_at:string | null; confirmed_by:string | null; confirmed_by_name:string | null;
+  item_count:number; changed_count:number;
+};
+export type StockCountItem = {
+  ingredient_id:string; ingredient_code:string; ingredient_name:string; unit:string;
+  expected_qty:string; actual_qty:string; difference_qty:string; stock_version:string; reason:string;
+};
+export type StockCountDetails = Omit<StockCount,'item_count' | 'changed_count'> & {items:StockCountItem[]};

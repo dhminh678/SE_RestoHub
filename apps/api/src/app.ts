@@ -62,7 +62,7 @@ export function createApp(
   const business = express.Router();
   business.use(auth.authenticate,catalogRoutes(db,publish),menuUploadRoutes(config.menuImageStore),
     tableRoutes(db,publish),orderRoutes(db,publish),
-    checkoutRoutes(db,publish),inventoryRoutes(db),reportRoutes(db));
+    checkoutRoutes(db,publish),inventoryRoutes(db,publish),reportRoutes(db));
   app.use('/api',business);
   app.use((_req,res)=>res.status(404).json({ error:'Không tìm thấy chức năng' }));
   app.use(handleError);

@@ -211,7 +211,7 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 .inventory-toolbar > label:not(.check) { flex: 1 1 240px; max-width: 340px; }
 .inventory-toolbar > label:not(.check) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .inventory-toolbar > button { margin-left: auto; }
-.inventory-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border-block: 1px solid var(--line); background: #f8fafc; }
+.inventory-summary { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border-block: 1px solid var(--line); background: #f8fafc; }
 .inventory-summary > div { padding: 16px 20px; min-width: 0; }
 .inventory-summary > div + div { border-left: 1px solid var(--line); }
 .inventory-summary small { font-size: 8px; color: #8b9bb7; letter-spacing: .06em; }
@@ -618,3 +618,16 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 @media (max-width: 600px) {
   .menu-editor-dialog .fields > label:not(.check) { flex-basis: 100%; }
 }
+
+.ingredient-dialog .ingredient-editor { margin: 0; }
+.ingredient-dialog select { width: 100%; }
+
+.stock-count-dialog { width: min(1100px,calc(100% - 32px)); }
+.stock-count-dialog .table-scroll { max-height: 48dvh; overflow: auto; margin-block: 16px; }
+.stock-count-dialog input[type="number"] { min-width: 100px; max-width: 130px; }
+.stock-count-dialog td:last-child input { min-width: 150px; }
+.stock-count-actions { margin-block: 16px; flex-wrap: wrap; }
+.stock-count-meta { display: grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap: 14px; }
+.stock-count-meta dt { color: var(--muted); font-size: 12px; }
+.stock-count-meta dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.error-text { color: #b91c1c; }
