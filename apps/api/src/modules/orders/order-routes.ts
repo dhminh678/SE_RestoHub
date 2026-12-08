@@ -15,7 +15,10 @@ const orderBody = z.object({
 const orderItemChange = z.object({
   version: count, action: z.enum(['start','done','served','edit','cancel']),
   quantity: count.optional(), note,
-});
+}).refine(
+  (data) => data.action !== 'edit' || data.quantity !== undefined || data.note !== undefined,
+  { message: 'Cần cung cấp số lượng hoặc ghi chú khi sửa món' },
+);
 
 export function orderRoutes(db: Database, publish: Publish) {
   const router = Router();

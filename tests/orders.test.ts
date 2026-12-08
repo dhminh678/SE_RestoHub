@@ -109,6 +109,12 @@ test('Orders · luồng trạng thái KDS, optimistic locking version và quy t�
   });
   const [itemA, itemB] = order.items;
 
+  // Yêu cầu sửa món phải có ít nhất quantity hoặc note
+  await api(`/order-items/${itemA.id}`, 400, waiterToken, {
+    version: itemA.version,
+    action: 'edit',
+  }, 'PATCH');
+
   // Phục vụ sửa được số lượng/ghi chú món đang chờ (QUEUED) trực tiếp mà không cần kitchen_approved, vẫn giữ nguyên unit_price
   const editedQueued = await api(`/order-items/${itemA.id}`, 200, waiterToken, {
     version: itemA.version,
