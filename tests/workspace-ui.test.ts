@@ -89,7 +89,19 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.click('B01',true);
     await ui.waitFor(()=>ui.container.querySelectorAll('.order-menu-item').length===4);
     const add=[...ui.container.querySelectorAll<HTMLButtonElement>('button')].find((button)=>button.getAttribute('aria-label')==='Thêm Cơm gà xối mỡ')!;
-    assert.equal(add.querySelector<HTMLImageElement>('.dish-initial img')?.src,dishImage);
+    const dishImg=add.querySelector<HTMLImageElement>('.dish-initial img')!;
+    assert.equal(dishImg.src,dishImage);
+    assert.equal(dishImg.hidden,false);
+    await ui.act(async()=>{
+      dishImg.dispatchEvent(new ui.window.Event('error'));
+    });
+    assert.equal(dishImg.hidden,true);
+    assert.equal(add.querySelector('.dish-initial span')?.textContent,'C');
+    const noImageDish=[...ui.container.querySelectorAll<HTMLButtonElement>('.order-menu-item')].find(
+      (button)=>button.getAttribute('aria-label')!=='Thêm Cơm gà xối mỡ',
+    )!;
+    assert.equal(noImageDish.querySelector('.dish-initial img'),null);
+    assert.equal(noImageDish.querySelector('.dish-initial span')?.textContent?.trim().length,1);
     await ui.act(async()=>add.click());await ui.click('+');
     await ui.fill('Ghi chú Cơm gà xối mỡ','Không hành, ít cay');
     assert.equal(ui.container.querySelector('.quantity-control output')?.textContent,'2');
