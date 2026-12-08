@@ -274,7 +274,9 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 .order-menu-item { display: grid; align-content: start; gap: 7px; text-align: left; justify-content: stretch; border: 1px solid var(--line); background: white; color: var(--ink); padding: 12px; }
 .order-menu-item strong { font-size: 12px; }
 .order-menu-item > span:not(.dish-initial) { color: var(--brand); }
-.dish-initial { display: grid; place-items: center; height: 58px; border-radius: 6px; background: #f1f5f9; color: #94a3b8; font-size: 24px; }
+.dish-initial { position: relative; overflow: hidden; display: grid; place-items: center; height: 58px; border-radius: 6px; background: #f1f5f9; color: #94a3b8; font-size: 24px; }
+.dish-initial img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.order-menu-item:disabled .dish-initial { filter: grayscale(.75); }
 .cart { padding: 16px; background: #eff6ff; border: 1px solid #dbeafe; border-radius: 12px; }
 .cart-line { padding: 14px 0; border-top: 1px solid #dbeafe; }
 .cart-line.unavailable { background: #fef2f2; border-radius: 8px; padding-inline: 10px; border: 1px solid #fecaca; margin-bottom: 10px; }

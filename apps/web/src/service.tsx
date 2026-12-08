@@ -148,7 +148,10 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
                 : current.map((line,i)=>i===index ? {...line,quantity:line.quantity+1} : line);
             });
           }}>
-          <span className="dish-initial" aria-hidden="true">{item.name.slice(0,1)}</span><strong>{item.name}</strong>
+          <span className="dish-initial">
+            <span aria-hidden="true">{item.name.slice(0,1)}</span>
+            {item.image_url && <img src={item.image_url} alt={item.name} loading="lazy" onError={(e)=>{e.currentTarget.hidden=true;}}/>}
+          </span><strong>{item.name}</strong>
           <span>{currency(item.sale_price)}</span><small>{item.is_available ? item.category : 'Tạm hết món'}</small>
         </button>)}</div>
       <section className="cart" aria-label="Phiếu gọi món">
