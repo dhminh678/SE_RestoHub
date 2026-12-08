@@ -109,34 +109,32 @@ test('Orders · luồng trạng thái KDS, optimistic locking version và quy t�
   });
   const [itemA, itemB] = order.items;
 
-  // Chưa được bếp đồng ý thì Phục vụ không thể sửa/hủy món đã gửi
-  await api(`/order-items/${itemA.id}`, 409, waiterToken, {
+  // Yêu cầu sửa món phải có ít nhất quantity hoặc note
+  await api(`/order-items/${itemA.id}`, 400, waiterToken, {
     version: itemA.version,
     action: 'edit',
-    quantity: 1,
-  }, 'PATCH');
-  await api(`/order-items/${itemA.id}`, 409, waiterToken, {
-    version: itemA.version,
-    action: 'cancel',
   }, 'PATCH');
 
-  // Được bếp đồng ý vẫn không cho tăng số lượng ở phiếu đã gửi
-  await api(`/order-items/${itemA.id}`, 409, waiterToken, {
+  // Phục vụ sửa được số lượng/ghi chú món đang chờ (QUEUED) trực tiếp mà không cần kitchen_approved, vẫn giữ nguyên unit_price
+  const editedQueued = await api(`/order-items/${itemA.id}`, 200, waiterToken, {
     version: itemA.version,
     action: 'edit',
-    quantity: 4,
-    kitchen_approved: true,
+    quantity: 3,
+    note: 'Ít đá',
   }, 'PATCH');
+  assert.equal(editedQueued.quantity, 3);
+  assert.equal(editedQueued.note, 'Ít đá');
+  assert.equal(editedQueued.unit_price, itemA.unit_price);
+  assert.equal(editedQueued.version, itemA.version + 1);
 
-  // Giảm số lượng khi bếp đồng ý thành công -> version tăng
   const reduced = await api(`/order-items/${itemA.id}`, 200, waiterToken, {
-    version: itemA.version,
+    version: editedQueued.version,
     action: 'edit',
     quantity: 1,
-    kitchen_approved: true,
   }, 'PATCH');
   assert.equal(reduced.quantity, 1);
-  assert.equal(reduced.version, itemA.version + 1);
+  assert.equal(reduced.unit_price, itemA.unit_price);
+  assert.equal(reduced.version, editedQueued.version + 1);
 
   // Gửi lại với version cũ bị 409
   await api(`/order-items/${itemA.id}`, 409, chefToken, { version: itemA.version, action: 'start' }, 'PATCH');
@@ -148,7 +146,17 @@ test('Orders · luồng trạng thái KDS, optimistic locking version và quy t�
   // Chuyển trạng thái đúng quy trình QUEUED -> COOKING -> DONE -> SERVED
   await api(`/order-items/${itemA.id}`, 409, chefToken, { version: reduced.version, action: 'done' }, 'PATCH');
   const cooking = await api(`/order-items/${itemA.id}`, 200, chefToken, { version: reduced.version, action: 'start' }, 'PATCH');
+
+  // Khi Bếp đã bắt đầu chế biến (COOKING): từ chối sửa với version cũ (cạnh tranh) lẫn version mới nhất
+  await api(`/order-items/${itemA.id}`, 409, waiterToken, { version: reduced.version, action: 'edit', quantity: 2 }, 'PATCH');
+  await api(`/order-items/${itemA.id}`, 409, waiterToken, { version: cooking.version, action: 'edit', quantity: 2 }, 'PATCH');
+  await api(`/order-items/${itemA.id}`, 409, waiterToken, { version: cooking.version, action: 'cancel' }, 'PATCH');
+
   const done = await api(`/order-items/${itemA.id}`, 200, chefToken, { version: cooking.version, action: 'done' }, 'PATCH');
+  // Món đã DONE cũng không thể sửa hoặc hủy
+  await api(`/order-items/${itemA.id}`, 409, waiterToken, { version: done.version, action: 'edit', quantity: 2 }, 'PATCH');
+  await api(`/order-items/${itemA.id}`, 409, waiterToken, { version: done.version, action: 'cancel' }, 'PATCH');
+
   await api(`/order-items/${itemA.id}`, 403, chefToken, { version: done.version, action: 'served' }, 'PATCH');
   const served = await api(`/order-items/${itemA.id}`, 200, waiterToken, { version: done.version, action: 'served' }, 'PATCH');
   assert.equal(served.status, 'SERVED');
@@ -157,16 +165,21 @@ test('Orders · luồng trạng thái KDS, optimistic locking version và quy t�
   await api(`/order-items/${itemA.id}`, 409, waiterToken, {
     version: served.version,
     action: 'cancel',
-    kitchen_approved: true,
   }, 'PATCH');
 
-  // Món B có thể hủy khi có kitchen_approved
+  // Món B đang chờ (QUEUED) có thể hủy trực tiếp không cần kitchen_approved, và món đã hủy không sửa/hủy lại được
   const cancelled = await api(`/order-items/${itemB.id}`, 200, waiterToken, {
     version: itemB.version,
     action: 'cancel',
-    kitchen_approved: true,
   }, 'PATCH');
   assert.equal(cancelled.status, 'CANCELLED');
+  await api(`/order-items/${itemB.id}`, 409, waiterToken, {
+    version: cancelled.version,
+    action: 'edit',
+    quantity: 2,
+  }, 'PATCH');
+  const queueAfterCancel = await api('/kitchen/queue', 200, chefToken);
+  assert.equal(queueAfterCancel.some((item: { id: string }) => item.id === itemB.id), false);
 });
 
 test('Orders · KDS giữ thứ tự FIFO theo sent_at, phân quyền và đồng bộ nhiều thiết bị', async (t) => {

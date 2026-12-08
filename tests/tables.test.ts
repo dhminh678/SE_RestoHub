@@ -171,7 +171,6 @@ test('Tables · nhận khách theo phiếu đặt bàn và điều kiện dọn 
   await api(`/order-items/${order.items[0].id}`, 200, waiterToken, {
     version: order.items[0].version,
     action: 'cancel',
-    kitchen_approved: true,
   }, 'PATCH');
   await api(`/tables/${table.id}/cleaned`, 204, waiterToken, {});
   const after = await api('/tables', 200, waiterToken);
