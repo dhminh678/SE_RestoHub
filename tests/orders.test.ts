@@ -651,3 +651,84 @@ test('Orders · từ chối báo hết món từ dòng đã chuyển trạng th�
     assert.equal(itemsAfter.find((i) => i.id === line3.id).status, 'CANCELLED');
   }
 });
+
+test('Orders · chạy đồng thời createOrder và sendOrder với report-unavailable không gây deadlock', async (t) => {
+  const { api, base, managerToken, waiterToken, chefToken, dish, visit } = await prepareOrderContext(t);
+
+  const call = (path: string, token: string, body: object) =>
+    fetch(`${base}/api${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+
+  // 1. createOrder() đồng thời với report-unavailable (lặp nhiều vòng để ép xen kẽ thứ tự khóa)
+  for (let round = 0; round < 5; round += 1) {
+    await api(`/menu-items/${dish.id}`, 200, managerToken, { is_available: true }, 'PATCH');
+    const queued = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: true,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+
+    const [createRes, reportRes] = await Promise.all([
+      call(`/visits/${visit.id}/orders`, waiterToken, {
+        request_id: randomUUID(),
+        send: true,
+        items: [{ menu_item_id: dish.id, quantity: 1 }],
+      }),
+      call(`/menu-items/${dish.id}/report-unavailable`, chefToken, {
+        order_item_id: queued.items[0].id,
+        version: queued.items[0].version,
+      }),
+    ]);
+
+    assert.equal(reportRes.status, 200);
+    assert.ok([201, 409].includes(createRes.status), `Unexpected createOrder status ${createRes.status}`);
+
+    const queue = await api<any[]>('/kitchen/queue', 200, chefToken);
+    assert.equal(queue.some((i) => i.menu_item_id === dish.id && i.status === 'QUEUED'), false);
+    if (createRes.status === 201) {
+      const created = await createRes.json();
+      const visitItems = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+      const createdItem = visitItems.find((i) => i.id === created.items[0].id);
+      assert.equal(createdItem.status, 'CANCELLED');
+      assert.equal(createdItem.cancel_reason, 'Món đã hết');
+    }
+  }
+
+  // 2. sendOrder() đồng thời với report-unavailable (lặp nhiều vòng để ép xen kẽ thứ tự khóa)
+  for (let round = 0; round < 5; round += 1) {
+    await api(`/menu-items/${dish.id}`, 200, managerToken, { is_available: true }, 'PATCH');
+    const queued = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: true,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+    const draft = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: false,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+
+    const [sendRes, reportRes] = await Promise.all([
+      call(`/orders/${draft.id}/send`, waiterToken, {}),
+      call(`/menu-items/${dish.id}/report-unavailable`, chefToken, {
+        order_item_id: queued.items[0].id,
+        version: queued.items[0].version,
+      }),
+    ]);
+
+    assert.equal(reportRes.status, 200);
+    assert.ok([200, 409].includes(sendRes.status), `Unexpected sendOrder status ${sendRes.status}`);
+
+    const visitItems = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+    const draftItem = visitItems.find((i) => i.order_id === draft.id);
+    if (sendRes.status === 200) {
+      assert.equal(draftItem.status, 'CANCELLED');
+      assert.equal(draftItem.cancel_reason, 'Món đã hết');
+    } else {
+      assert.equal(draftItem.status, 'DRAFT');
+    }
+  }
+});

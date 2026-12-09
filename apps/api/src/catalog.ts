@@ -125,6 +125,16 @@ export function catalogRoutes(db: Database, publish: Publish) {
     const menuItemId = id.parse(req.params.id);
     const body = reportUnavailableBody.parse(req.body);
     const result = await catalogWrite(async (tx) => {
+      // Lock menu_items before table_visits and order_items to match createOrder/sendOrder lock ordering.
+      requireRow(
+        (
+          await tx.query<{ id: string }>(
+            'SELECT id FROM menu_items WHERE id = $1 AND deleted_at IS NULL FOR UPDATE',
+            [menuItemId],
+          )
+        ).rows[0],
+      );
+
       const itemVisit = requireRow(
         (
           await tx.query<{ visit_id: string }>(
