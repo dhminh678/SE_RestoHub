@@ -117,9 +117,98 @@ export function catalogRoutes(db: Database, publish: Publish) {
     if (changed) publish('MENU_UPDATED_EVENT', { id: menuItemId });
     res.sendStatus(204);
   });
+  const reportUnavailableBody = z
+    .object({
+      order_item_id: id.optional(),
+      version: z.number().int().positive().optional(),
+    })
+    .refine(
+      (data) => (data.order_item_id === undefined) === (data.version === undefined),
+      'Cần cung cấp đầy đủ mã dòng món và phiên bản',
+    );
   router.post('/menu-items/:id/report-unavailable', permit('CHEF'), async (req, res) => {
     const menuItemId = id.parse(req.params.id);
+    const body = reportUnavailableBody.parse(req.body ?? {});
     const result = await catalogWrite(async (tx) => {
+      let contextVisitId: string | null = null;
+      if (body.order_item_id !== undefined) {
+        const itemVisit = requireRow(
+          (
+            await tx.query<{ visit_id: string }>(
+              `
+              SELECT o.visit_id
+              FROM order_items i
+              JOIN orders o ON o.id = i.order_id
+              WHERE i.id = $1
+              `,
+              [body.order_item_id],
+            )
+          ).rows[0],
+          'Không tìm thấy dòng món',
+        );
+        contextVisitId = itemVisit.visit_id;
+      }
+
+      // Lock relevant visits before order items to stay consistent with order and checkout lock ordering.
+      await tx.query(
+        `
+        SELECT v.id
+        FROM table_visits v
+        WHERE ($2::bigint IS NOT NULL AND v.id = $2::bigint)
+           OR (
+             v.closed_at IS NULL
+             AND EXISTS (
+               SELECT 1
+               FROM orders o
+               JOIN order_items i ON i.order_id = o.id
+               WHERE o.visit_id = v.id
+                 AND i.menu_item_id = $1
+                 AND i.status = 'QUEUED'
+             )
+           )
+        ORDER BY v.id
+        FOR UPDATE OF v
+        `,
+        [menuItemId, contextVisitId],
+      );
+
+      if (body.order_item_id !== undefined) {
+        const targetItem = requireRow(
+          (
+            await tx.query<{
+              id: string;
+              menu_item_id: string;
+              status: string;
+              version: number;
+              closed_at: string | null;
+            }>(
+              `
+              SELECT i.id, i.menu_item_id, i.status, i.version, v.closed_at
+              FROM order_items i
+              JOIN orders o ON o.id = i.order_id
+              JOIN table_visits v ON v.id = o.visit_id
+              WHERE i.id = $1
+              FOR UPDATE OF i
+              `,
+              [body.order_item_id],
+            )
+          ).rows[0],
+          'Không tìm thấy dòng món',
+        );
+        if (targetItem.menu_item_id !== menuItemId) {
+          throw new HttpError(400, 'Dòng món không khớp với món cần báo hết');
+        }
+        if (targetItem.closed_at !== null) {
+          throw new HttpError(409, 'Bàn đã thanh toán, không thể báo hết từ dòng món này');
+        }
+        if (targetItem.status !== 'QUEUED') {
+          throw new HttpError(409, 'Dòng món đã chuyển trạng thái, không thể báo hết từ dòng này. Vui lòng tải lại.');
+        }
+        if (targetItem.version !== body.version) {
+          throw new HttpError(409, 'Dòng món đã thay đổi. Vui lòng tải lại màn hình bếp');
+        }
+      }
+
       const menu = requireRow(
         (
           await tx.query<{ id: string; name: string; is_available: boolean }>(
@@ -127,25 +216,6 @@ export function catalogRoutes(db: Database, publish: Publish) {
             [menuItemId],
           )
         ).rows[0],
-      );
-      // Lock open visits before order items to stay consistent with order and checkout lock ordering.
-      await tx.query(
-        `
-        SELECT v.id
-        FROM table_visits v
-        WHERE v.closed_at IS NULL
-          AND EXISTS (
-            SELECT 1
-            FROM orders o
-            JOIN order_items i ON i.order_id = o.id
-            WHERE o.visit_id = v.id
-              AND i.menu_item_id = $1
-              AND i.status = 'QUEUED'
-          )
-        ORDER BY v.id
-        FOR UPDATE OF v
-        `,
-        [menuItemId],
       );
       const targets = (
         await tx.query<{ id: string; visit_id: string; table_number: string }>(

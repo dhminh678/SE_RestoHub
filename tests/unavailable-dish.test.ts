@@ -185,3 +185,40 @@ test('Unavailable dish · Quản lý ngừng phục vụ không hiển thị th�
   await ui.waitFor(() => ui.container.textContent?.includes('Món Bò lúc lắc đã hết') === true);
   await ui.unmount();
 });
+
+test('Unavailable dish · KDS chỉ hiển thị nút Báo hết món ở dòng QUEUED và ẩn ngay khi chuyển COOKING/DONE', async (t) => {
+  const ui = await setupWebTest(t);
+  const f = await seedRestaurant(ui.api);
+  const waiter = f.sessions.waiter.token;
+  const chef = f.sessions.chef.token;
+
+  const order = await ui.api(`/visits/${f.visits[1].id}/orders`, 201, waiter, {
+    request_id: randomUUID(),
+    send: true,
+    items: [
+      { menu_item_id: f.dish.id, quantity: 1, note: 'Chờ chế biến' },
+      { menu_item_id: f.orange.id, quantity: 1, note: 'Đã hoàn thành' },
+    ],
+  });
+  const [queuedItem, doneItem] = order.items;
+  const cookingDone = await ui.api(`/order-items/${doneItem.id}`, 200, chef, { version: doneItem.version, action: 'start' }, 'PATCH');
+  await ui.api(`/order-items/${doneItem.id}`, 200, chef, { version: cookingDone.version, action: 'done' }, 'PATCH');
+
+  await ui.mount(f.sessions.chef);
+  await ui.waitFor(() => ui.container.querySelectorAll('.kitchen-item').length >= 2 && ui.container.querySelector('.connection.online') !== null);
+
+  const queuedCard = () => ui.container.querySelector<HTMLElement>(`.kds-column.queued .kitchen-item[data-item-id="${queuedItem.id}"]`);
+  const cookingCard = () => ui.container.querySelector<HTMLElement>(`.kds-column.cooking .kitchen-item[data-item-id="${queuedItem.id}"]`);
+  const doneCard = () => ui.container.querySelector<HTMLElement>(`.kds-column.done .kitchen-item[data-item-id="${doneItem.id}"]`);
+
+  assert.ok(queuedCard()?.querySelector('.report-unavailable'), 'Dòng QUEUED phải có nút Báo hết món');
+  assert.equal(doneCard()?.querySelector('.report-unavailable'), null, 'Dòng DONE không được có nút Báo hết món');
+
+  // Chuyển dòng QUEUED sang COOKING từ API (mô phỏng phiên bếp khác) -> KDS cập nhật qua Socket.IO và ẩn nút ngay
+  await ui.act(async () => {
+    await ui.api(`/order-items/${queuedItem.id}`, 200, chef, { version: queuedItem.version, action: 'start' }, 'PATCH');
+  });
+  await ui.waitFor(() => cookingCard() !== null);
+  assert.equal(cookingCard()?.querySelector('.report-unavailable'), null, 'Dòng COOKING không được có nút Báo hết món');
+  await ui.unmount();
+});

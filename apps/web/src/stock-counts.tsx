@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { dateTime, getSession, request, useData } from './api';
 import { stockDifference, stockQuantity } from './stock-quantity';
 import type { Ingredient, StockCount, StockCountDetails, StockCountItem } from './types';
-import { DataState, Feedback, Field, Grid, ModalDialog, Panel, useAction, type ScreenProps } from './ui';
+import { DataState, Feedback, Field, Grid, ModalDialog, Panel, useAction, useTimedMessage, type ScreenProps } from './ui';
 
 type CountRow = StockCountItem & {deleted:boolean};
 function initialRows(ingredients:Ingredient[],count?:StockCountDetails):CountRow[] {
@@ -19,7 +19,7 @@ function CountEditor({ingredients,count,onClose,onSaved}: {
 }) {
   const [rows,setRows]=useState(()=>initialRows(ingredients,count));
   const [note,setNote]=useState(count?.note ?? '');
-  const [refreshMessage,setRefreshMessage]=useState('');
+  const refreshNotice=useTimedMessage();
   const action=useAction(()=>{});
   const pending=useRef<{key:string;id:string} | null>(null);
   const update=(id:string,change:Partial<CountRow>)=>setRows(current=>current.map(row=>row.ingredient_id===id?{...row,...change}:row));
@@ -36,11 +36,11 @@ function CountEditor({ingredients,count,onClose,onSaved}: {
       return row;
     });
     setRows([...refreshed,...initialRows([...byId.values()])]);
-    setRefreshMessage(changed?'Đã lấy tồn mới. Các dòng thay đổi đã xóa số thực đếm; hãy kiểm đếm và nhập lại.':'Tồn kho chưa thay đổi; giữ nguyên số thực đếm.');
+    refreshNotice.show(changed?'Đã lấy tồn mới. Các dòng thay đổi đã xóa số thực đếm; hãy kiểm đếm và nhập lại.':'Tồn kho chưa thay đổi; giữ nguyên số thực đếm.');
   },'');
   return <ModalDialog title={count?`Sửa phiếu kiểm kê · ${count.code}`:'Lập phiếu kiểm kê'} className="stock-count-dialog"
     initialFocus='input[aria-label^="Thực đếm"]' busy={action.busy} onClose={onClose}>
-    <Feedback busy={action.busy} error={action.error}/><Feedback message={refreshMessage}/>
+    <Feedback busy={action.busy} error={action.error}/><Feedback message={refreshNotice.message}/>
     <p className="muted">Chỉ nhập nguyên liệu đã kiểm đếm. Ô để trống không được tính là 0. Lưu nháp chưa thay đổi tồn kho.</p>
     <form onSubmit={event=>{
       event.preventDefault();if(action.busy)return;
