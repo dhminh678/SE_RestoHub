@@ -6,7 +6,8 @@ import { seedRestaurant } from './ui-fixtures.js';
 test('Menu editor · modal edit, retained errors, Escape and create without manual image URL',async t=>{
   const ui=await setupWebTest(t);const f=await seedRestaurant(ui.api);
   await ui.mount(f.sessions.manager);await ui.click('Thực đơn');
-  await ui.waitFor(()=>!!ui.container.querySelector(`[aria-label="Sửa ${f.dish.name}"]`));
+  await ui.waitFor(()=>!!ui.container.querySelector(`[aria-label="Sửa ${f.dish.name}"]`)
+    && !!ui.container.querySelector(`[aria-label="Sửa nhóm ${f.main.name}"]`));
   const opener=ui.container.querySelector<HTMLButtonElement>(`[aria-label="Sửa ${f.dish.name}"]`)!;
   opener.focus();await ui.act(async()=>opener.click());
   let dialog=ui.container.querySelector<HTMLDialogElement>('dialog')!;
@@ -55,7 +56,8 @@ test('Menu editor · remove existing image, cancel removal and retry saving null
   const oldImage='https://example.com/original-dish.webp';
   await ui.api(`/menu-items/${f.dish.id}`,200,f.sessions.manager.token,{image_url:oldImage},'PATCH');
   await ui.mount(f.sessions.manager);await ui.click('Thực đơn');
-  await ui.waitFor(()=>!!ui.container.querySelector(`[aria-label="Sửa ${f.dish.name}"]`));
+  await ui.waitFor(()=>!!ui.container.querySelector(`[aria-label="Sửa ${f.dish.name}"]`)
+    && !!ui.container.querySelector(`[aria-label="Sửa nhóm ${f.main.name}"]`));
   const openEditor=async()=>{
     const button=ui.container.querySelector<HTMLButtonElement>(`[aria-label="Sửa ${f.dish.name}"]`)!;
     await ui.act(async()=>button.click());
