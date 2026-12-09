@@ -1,5 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+
+export const NOTICE_AUTO_DISMISS_MS = 5_000;
 
 export const HeaderSlot = createContext<HTMLElement | null>(null);
 
@@ -41,16 +43,110 @@ export const statusLabels: Record<string, string> = {
   QUEUED: 'Chờ chế biến', COOKING: 'Đang chế biến', DONE: 'Hoàn thành', SERVED: 'Đã phục vụ',
 };
 
+export type TimedNotice = { id: string; text: string; tone: 'info' | 'warning' };
+
+export function useTimedMessage(durationMs = NOTICE_AUTO_DISMISS_MS) {
+  const [state, setState] = useState<{ text: string; key: number } | null>(null);
+  const seq = useRef(0);
+  const timer = useRef<number | null>(null);
+
+  const clearTimer = useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearTimer, [clearTimer]);
+
+  const clear = useCallback(() => {
+    clearTimer();
+    setState(null);
+  }, [clearTimer]);
+
+  const show = useCallback((text: string) => {
+    clearTimer();
+    if (!text) {
+      setState(null);
+      return;
+    }
+    const key = ++seq.current;
+    setState({ text, key });
+    timer.current = window.setTimeout(() => {
+      timer.current = null;
+      setState((current) => (current?.key === key ? null : current));
+    }, durationMs);
+  }, [clearTimer, durationMs]);
+
+  return { message: state?.text ?? '', show, clear };
+}
+
+export function useTimedNotices(durationMs = NOTICE_AUTO_DISMISS_MS, maxItems = 5) {
+  const [state, setState] = useState<{ visible: TimedNotice[]; queue: TimedNotice[] }>({
+    visible: [],
+    queue: [],
+  });
+  const timers = useRef(new Map<string, number>());
+  const seq = useRef(0);
+
+  const dismiss = useCallback((id: string) => {
+    const timer = timers.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timers.current.delete(id);
+    }
+    setState(({ visible, queue }) => {
+      const nextVisible = visible.filter((entry) => entry.id !== id);
+      const slots = maxItems - nextVisible.length;
+      if (slots <= 0 || queue.length === 0) {
+        return nextVisible.length === visible.length ? { visible, queue } : { visible: nextVisible, queue };
+      }
+      return {
+        visible: [...nextVisible, ...queue.slice(0, slots)],
+        queue: queue.slice(slots),
+      };
+    });
+  }, [maxItems]);
+
+  useEffect(() => {
+    for (const item of state.visible) {
+      if (timers.current.has(item.id)) continue;
+      const timer = window.setTimeout(() => {
+        timers.current.delete(item.id);
+        dismiss(item.id);
+      }, durationMs);
+      timers.current.set(item.id, timer);
+    }
+  }, [state.visible, durationMs, dismiss]);
+
+  useEffect(() => () => {
+    for (const timer of timers.current.values()) window.clearTimeout(timer);
+    timers.current.clear();
+  }, []);
+
+  const push = useCallback((text: string, tone: 'info' | 'warning' = 'info') => {
+    const entry: TimedNotice = { id: `${Date.now()}-${++seq.current}`, text, tone };
+    setState(({ visible, queue }) => {
+      if (visible.length < maxItems) {
+        return { visible: [...visible, entry], queue };
+      }
+      return { visible, queue: [...queue, entry] };
+    });
+  }, [maxItems]);
+
+  return { items: state.visible, push, dismiss };
+}
+
 export function useAction(reload: () => void) {
   const running = useRef(false);
   const [busy,setBusy] = useState(false);
-  const [message,setMessage] = useState('');
+  const { message, show: showMessage, clear: clearMessage } = useTimedMessage();
   const [error,setError] = useState('');
   async function run(work: () => Promise<unknown>, success = 'Đã lưu thay đổi') {
     if (running.current) return;
     running.current = true;
-    setBusy(true); setMessage(''); setError('');
-    try { await work(); setMessage(success); reload(); }
+    setBusy(true); clearMessage(); setError('');
+    try { await work(); showMessage(success); reload(); }
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Có lỗi khi gửi yêu cầu'); }
     finally { running.current = false; setBusy(false); }
   }

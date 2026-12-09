@@ -11,7 +11,7 @@ import { Vouchers } from "./vouchers";
 import { Icon, type IconName } from "./icons";
 import { useKdsAlerts, type KdsAlertController } from "./kds-alerts";
 import type { Role, Session } from "./types";
-import { Feedback, Field, formValues, HeaderSlot, Panel, useAction, type ScreenProps } from "./ui";
+import { Feedback, Field, formValues, HeaderSlot, Panel, useAction, useTimedNotices, type ScreenProps } from "./ui";
 
 const views: Record<
   Role,
@@ -146,14 +146,8 @@ function Workspace({
   const [headerTarget, setHeaderTarget] = useState<HTMLDivElement | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [connected, setConnected] = useState(false);
-  const [announcements, setAnnouncements] = useState<{ id: string; text: string; tone: "info" | "warning" }[]>([]);
+  const { items: announcements, push: pushAnnouncement, dismiss: dismissAnnouncement } = useTimedNotices();
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
-  const pushAnnouncement = useCallback((text: string, tone: "info" | "warning" = "info") => {
-    setAnnouncements((current) => {
-      if (current.some((item) => item.text === text && item.tone === tone)) return current;
-      return [...current.slice(-4), { id: `${Date.now()}-${Math.random()}`, text, tone }];
-    });
-  }, []);
   const action = useAction(reload);
   const role = session.user.role_code;
   const kdsAlerts = useKdsAlerts();
@@ -263,7 +257,7 @@ function Workspace({
         {role!=='MANAGER' && navigation}
         <main>
           <Feedback error={action.error}/>
-          {announcements.map((item)=><div key={item.id} className={`notice ${item.tone === "warning" ? "warning" : ""}`} role="status">{item.text} <button type="button" className="secondary" onClick={()=>setAnnouncements((current)=>current.filter((entry)=>entry.id!==item.id))}>Đóng</button></div>)}
+          {announcements.map((item)=><div key={item.id} className={`notice ${item.tone === "warning" ? "warning" : ""}`} role="status">{item.text} <button type="button" className="secondary" onClick={()=>dismissAnnouncement(item.id)}>Đóng</button></div>)}
           <div key={page}>{pages[page].render({refresh,reload,profile,kdsAlerts})}</div>
         </main>
       </div>

@@ -87,7 +87,15 @@ test('Orders · lưu nháp, gửi bếp chốt đơn giá, idempotency request_i
   assert.equal(queue[0].unit_price, '60000');
 
   // Nếu món hết phục vụ thì không cho gọi mới
-  await api(`/menu-items/${drink.id}/report-unavailable`, 200, chefToken, {});
+  const drinkOrder = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: drink.id, quantity: 1 }],
+  });
+  await api(`/menu-items/${drink.id}/report-unavailable`, 200, chefToken, {
+    order_item_id: drinkOrder.items[0].id,
+    version: drinkOrder.items[0].version,
+  });
   await api(`/visits/${visit.id}/orders`, 409, waiterToken, {
     request_id: randomUUID(),
     send: true,
@@ -370,7 +378,10 @@ test('Orders · báo hết món tự hủy dòng chờ, giữ món đang làm/h�
   chefSocket.on('ORDER_ITEM_UPDATED_EVENT', (payload) => itemEvents.push(payload));
   const cashierNotice = new Promise<any>((resolve) => cashierSocket.once('ORDER_ITEM_UPDATED_EVENT', resolve));
 
-  const reported = await api(`/menu-items/${dish.id}/report-unavailable`, 200, chefToken, {});
+  const reported = await api(`/menu-items/${dish.id}/report-unavailable`, 200, chefToken, {
+    order_item_id: queuedOrder1.items[0].id,
+    version: queuedOrder1.items[0].version,
+  });
   assert.equal(reported.id, dish.id);
   assert.equal(reported.is_available, false);
   assert.deepEqual(reported.cancelled_item_ids, [queuedOrder1.items[0].id, queuedOrder2.items[0].id]);
@@ -481,7 +492,10 @@ test('Orders · báo hết món rollback toàn bộ khi lỗi và xử lý nhấ
   waiterSocket.on('MENU_UPDATED_EVENT', () => { receivedEvents += 1; });
   waiterSocket.on('ORDER_ITEM_UPDATED_EVENT', () => { receivedEvents += 1; });
 
-  await api(`/menu-items/${dish.id}/report-unavailable`, 500, chefToken, {});
+  await api(`/menu-items/${dish.id}/report-unavailable`, 500, chefToken, {
+    order_item_id: queued.items[0].id,
+    version: queued.items[0].version,
+  });
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(receivedEvents, 0, 'Failed transaction must not publish Socket.IO events');
 
@@ -493,7 +507,12 @@ test('Orders · báo hết món rollback toàn bộ khi lỗi và xử lý nhấ
   await db.query('DROP TRIGGER test_fail_cancel ON order_items;');
   await db.query('DROP FUNCTION fail_cancel_test();');
 
-  // Chạy đồng thời báo hết món với gửi phiếu nháp, gọi đơn mới và bắt đầu chế biến
+  // Chạy đồng thời báo hết món (từ một dòng QUEUED khác) với gửi phiếu nháp, gọi đơn mới và bắt đầu chế biến
+  const queued2 = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: dish.id, quantity: 1 }],
+  });
   const draft = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
     request_id: randomUUID(),
     send: false,
@@ -508,7 +527,10 @@ test('Orders · báo hết món rollback toàn bộ khi lỗi và xử lý nhấ
     });
 
   const [reportRes, sendRes, newRes, startRes] = await Promise.all([
-    post(`/menu-items/${dish.id}/report-unavailable`, chefToken, {}),
+    post(`/menu-items/${dish.id}/report-unavailable`, chefToken, {
+      order_item_id: queued2.items[0].id,
+      version: queued2.items[0].version,
+    }),
     post(`/orders/${draft.id}/send`, waiterToken, {}),
     post(`/visits/${visit.id}/orders`, waiterToken, {
       request_id: randomUUID(),
@@ -547,5 +569,166 @@ test('Orders · báo hết món rollback toàn bộ khi lỗi và xử lý nhấ
     assert.equal(draftAfter.cancel_reason, 'Món đã hết');
   } else {
     assert.equal(draftAfter.status, 'DRAFT');
+  }
+});
+
+test('Orders · từ chối báo hết món từ dòng đã chuyển trạng thái và xử lý đồng thời start/report-unavailable', async (t) => {
+  const { api, base, waiterToken, chefToken, dish, visit } = await prepareOrderContext(t);
+
+  const order = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [
+      { menu_item_id: dish.id, quantity: 1, note: 'Dòng 1' },
+      { menu_item_id: dish.id, quantity: 1, note: 'Dòng 2' },
+      { menu_item_id: dish.id, quantity: 1, note: 'Dòng 3' },
+    ],
+  });
+  const [line1, line2, line3] = order.items;
+
+  // Request thiếu order_item_id hoặc version bị từ chối 400 và không thay đổi dữ liệu
+  await api(`/menu-items/${dish.id}/report-unavailable`, 400, chefToken, {});
+  await api(`/menu-items/${dish.id}/report-unavailable`, 400, chefToken, { order_item_id: line1.id });
+  await api(`/menu-items/${dish.id}/report-unavailable`, 400, chefToken, { version: line1.version });
+  const menuBeforeValid = await api<any[]>('/menu-items', 200, waiterToken);
+  assert.equal(menuBeforeValid.find((m) => m.id === dish.id).is_available, true);
+  assert.equal((await api<any[]>('/kitchen/queue', 200, chefToken)).filter((i) => i.menu_item_id === dish.id && i.status === 'QUEUED').length, 3);
+
+  // Chuyển dòng 1 sang COOKING
+  const cookingLine1 = await api(`/order-items/${line1.id}`, 200, chefToken, {
+    version: line1.version,
+    action: 'start',
+  }, 'PATCH');
+
+  // Báo hết món với ngữ cảnh dòng 1 (cả version cũ lẫn version mới) đều bị từ chối 409, món vẫn mở bán và dòng 2, 3 vẫn QUEUED
+  const staleErr = await api<{ error: string }>(`/menu-items/${dish.id}/report-unavailable`, 409, chefToken, {
+    order_item_id: line1.id,
+    version: line1.version,
+  });
+  assert.match(staleErr.error, /trạng thái|thay đổi/i);
+
+  const cookingErr = await api<{ error: string }>(`/menu-items/${dish.id}/report-unavailable`, 409, chefToken, {
+    order_item_id: line1.id,
+    version: cookingLine1.version,
+  });
+  assert.match(cookingErr.error, /trạng thái/i);
+
+  const menuStillAvailable = await api<any[]>('/menu-items', 200, waiterToken);
+  assert.equal(menuStillAvailable.find((m) => m.id === dish.id).is_available, true);
+  const queueAfterReject = await api<any[]>('/kitchen/queue', 200, chefToken);
+  assert.equal(queueAfterReject.find((i) => i.id === line2.id).status, 'QUEUED');
+  assert.equal(queueAfterReject.find((i) => i.id === line3.id).status, 'QUEUED');
+
+  // Cạnh tranh đồng thời trên dòng 2: bắt đầu chế biến vs báo hết món từ dòng 2
+  const patchOrPost = (path: string, body: object, method = 'POST') =>
+    fetch(`${base}/api${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${chefToken}` },
+      body: JSON.stringify(body),
+    });
+
+  const [startRes, reportRes] = await Promise.all([
+    patchOrPost(`/order-items/${line2.id}`, { version: line2.version, action: 'start' }, 'PATCH'),
+    patchOrPost(`/menu-items/${dish.id}/report-unavailable`, { order_item_id: line2.id, version: line2.version }),
+  ]);
+  assert.equal([startRes.status, reportRes.status].filter((s) => s === 200).length, 1);
+  assert.equal([startRes.status, reportRes.status].filter((s) => s === 409).length, 1);
+
+  if (startRes.status === 200) {
+    // Nếu start thắng, món vẫn còn phục vụ và dòng 3 vẫn QUEUED -> báo hết từ dòng 3 vẫn thành công
+    const menuBeforeLine3 = await api<any[]>('/menu-items', 200, waiterToken);
+    assert.equal(menuBeforeLine3.find((m) => m.id === dish.id).is_available, true);
+    const reportedFromLine3 = await api(`/menu-items/${dish.id}/report-unavailable`, 200, chefToken, {
+      order_item_id: line3.id,
+      version: line3.version,
+    });
+    assert.deepEqual(reportedFromLine3.cancelled_item_ids, [line3.id]);
+  } else {
+    // Nếu report-unavailable thắng, dòng 2 và 3 đều đã hủy, dòng 1 COOKING vẫn giữ nguyên
+    const itemsAfter = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+    assert.equal(itemsAfter.find((i) => i.id === line1.id).status, 'COOKING');
+    assert.equal(itemsAfter.find((i) => i.id === line2.id).status, 'CANCELLED');
+    assert.equal(itemsAfter.find((i) => i.id === line3.id).status, 'CANCELLED');
+  }
+});
+
+test('Orders · chạy đồng thời createOrder và sendOrder với report-unavailable không gây deadlock', async (t) => {
+  const { api, base, managerToken, waiterToken, chefToken, dish, visit } = await prepareOrderContext(t);
+
+  const call = (path: string, token: string, body: object) =>
+    fetch(`${base}/api${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    });
+
+  // 1. createOrder() đồng thời với report-unavailable (lặp nhiều vòng để ép xen kẽ thứ tự khóa)
+  for (let round = 0; round < 5; round += 1) {
+    await api(`/menu-items/${dish.id}`, 200, managerToken, { is_available: true }, 'PATCH');
+    const queued = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: true,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+
+    const [createRes, reportRes] = await Promise.all([
+      call(`/visits/${visit.id}/orders`, waiterToken, {
+        request_id: randomUUID(),
+        send: true,
+        items: [{ menu_item_id: dish.id, quantity: 1 }],
+      }),
+      call(`/menu-items/${dish.id}/report-unavailable`, chefToken, {
+        order_item_id: queued.items[0].id,
+        version: queued.items[0].version,
+      }),
+    ]);
+
+    assert.equal(reportRes.status, 200);
+    assert.ok([201, 409].includes(createRes.status), `Unexpected createOrder status ${createRes.status}`);
+
+    const queue = await api<any[]>('/kitchen/queue', 200, chefToken);
+    assert.equal(queue.some((i) => i.menu_item_id === dish.id && i.status === 'QUEUED'), false);
+    if (createRes.status === 201) {
+      const created = await createRes.json();
+      const visitItems = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+      const createdItem = visitItems.find((i) => i.id === created.items[0].id);
+      assert.equal(createdItem.status, 'CANCELLED');
+      assert.equal(createdItem.cancel_reason, 'Món đã hết');
+    }
+  }
+
+  // 2. sendOrder() đồng thời với report-unavailable (lặp nhiều vòng để ép xen kẽ thứ tự khóa)
+  for (let round = 0; round < 5; round += 1) {
+    await api(`/menu-items/${dish.id}`, 200, managerToken, { is_available: true }, 'PATCH');
+    const queued = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: true,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+    const draft = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+      request_id: randomUUID(),
+      send: false,
+      items: [{ menu_item_id: dish.id, quantity: 1 }],
+    });
+
+    const [sendRes, reportRes] = await Promise.all([
+      call(`/orders/${draft.id}/send`, waiterToken, {}),
+      call(`/menu-items/${dish.id}/report-unavailable`, chefToken, {
+        order_item_id: queued.items[0].id,
+        version: queued.items[0].version,
+      }),
+    ]);
+
+    assert.equal(reportRes.status, 200);
+    assert.ok([200, 409].includes(sendRes.status), `Unexpected sendOrder status ${sendRes.status}`);
+
+    const visitItems = await api<any[]>(`/visits/${visit.id}/order-items`, 200, waiterToken);
+    const draftItem = visitItems.find((i) => i.order_id === draft.id);
+    if (sendRes.status === 200) {
+      assert.equal(draftItem.status, 'CANCELLED');
+      assert.equal(draftItem.cancel_reason, 'Món đã hết');
+    } else {
+      assert.equal(draftItem.status, 'DRAFT');
+    }
   }
 });
