@@ -189,3 +189,63 @@ test('Notifications · thông báo Phục vụ (món xong, báo hết món) đó
   await ui.unmount();
   assert.equal(timers.pendingCount(), 0);
 });
+
+test('Notifications · khi có hơn 5 thông báo, thông báo cũ không bị cắt sớm trước 5s và thông báo thứ 6 hiển thị đủ 5s khi đến lượt', async (t) => {
+  const ui = await setupWebTest(t);
+  const timers = installFiveSecondTimerStub(ui.window as unknown as Window & typeof globalThis);
+  const f = await seedRestaurant(ui.api);
+
+  await ui.mount(f.sessions.waiter);
+  await ui.waitFor(() => ui.container.querySelector('.connection.online') !== null);
+
+  // T=0s: nhận 5 thông báo đầu
+  await ui.act(async () => {
+    for (let i = 1; i <= 5; i += 1) {
+      ui.io.to('role:WAITER').emit('DISH_COMPLETED_EVENT', { table_number: `B0${i}`, item_name: `Món ${i}` });
+    }
+  });
+  await ui.waitFor(() => ui.container.querySelectorAll('main > .notice').length === 5);
+  assert.equal(timers.pendingCount(), 5);
+
+  // T=2s: nhận thêm thông báo thứ 6 và thứ 7 -> 5 thông báo đầu vẫn giữ nguyên, chưa bị đẩy ra sớm
+  await ui.act(async () => timers.advanceBy(2_000));
+  await ui.act(async () => {
+    ui.io.to('role:WAITER').emit('DISH_COMPLETED_EVENT', { table_number: 'B06', item_name: 'Món 6' });
+    ui.io.to('role:WAITER').emit('DISH_COMPLETED_EVENT', { table_number: 'B07', item_name: 'Món 7' });
+  });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(ui.container.querySelectorAll('main > .notice').length, 5);
+  assert.equal(ui.container.textContent?.includes('Bàn B01 · Món 1 đã xong'), true);
+  assert.equal(ui.container.textContent?.includes('Bàn B06 · Món 6 đã xong'), false);
+  assert.equal(timers.pendingCount(), 5);
+
+  // Đóng thủ công thông báo 1 ở T=2s -> thông báo 6 vào màn hình và bắt đầu đếm đủ 5s (đến T=7s)
+  const closeBtn1 = [...ui.container.querySelectorAll<HTMLDivElement>('main > .notice')]
+    .find((el) => el.textContent?.includes('Bàn B01 · Món 1 đã xong'))!
+    .querySelector<HTMLButtonElement>('button')!;
+  await ui.act(async () => closeBtn1.click());
+  assert.equal(ui.container.textContent?.includes('Bàn B01 · Món 1 đã xong'), false);
+  assert.equal(ui.container.textContent?.includes('Bàn B06 · Món 6 đã xong'), true);
+  assert.equal(ui.container.textContent?.includes('Bàn B07 · Món 7 đã xong'), false);
+  assert.equal(timers.pendingCount(), 5);
+
+  // T=5s (thêm 3s): thông báo 2..5 hết hạn, thông báo 7 vào màn hình (bắt đầu đếm từ T=5s), thông báo 6 (từ T=2s) vẫn còn
+  await ui.act(async () => timers.advanceBy(3_000));
+  assert.equal(ui.container.textContent?.includes('Bàn B02 · Món 2 đã xong'), false);
+  assert.equal(ui.container.textContent?.includes('Bàn B05 · Món 5 đã xong'), false);
+  assert.equal(ui.container.textContent?.includes('Bàn B06 · Món 6 đã xong'), true);
+  assert.equal(ui.container.textContent?.includes('Bàn B07 · Món 7 đã xong'), true);
+  assert.equal(timers.pendingCount(), 2);
+
+  // T=7s (thêm 2s): thông báo 6 hết hạn, thông báo 7 vẫn còn
+  await ui.act(async () => timers.advanceBy(2_000));
+  assert.equal(ui.container.textContent?.includes('Bàn B06 · Món 6 đã xong'), false);
+  assert.equal(ui.container.textContent?.includes('Bàn B07 · Món 7 đã xong'), true);
+  assert.equal(timers.pendingCount(), 1);
+
+  // T=10s (thêm 3s): thông báo 7 hết hạn
+  await ui.act(async () => timers.advanceBy(3_000));
+  assert.equal(ui.container.textContent?.includes('Bàn B07 · Món 7 đã xong'), false);
+  assert.equal(timers.pendingCount(), 0);
+  await ui.unmount();
+});

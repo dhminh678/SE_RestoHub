@@ -90,13 +90,32 @@ test('Catalog · chỉ Bếp được báo hết món và phát MENU_UPDATED_EVE
     sale_price: '120000',
   });
 
-  await api(`/menu-items/${item.id}/report-unavailable`, 403, managerToken, {});
-  await api(`/menu-items/${item.id}/report-unavailable`, 403, waiterToken, {});
+  const table = await api('/tables', 201, managerToken, { table_number: 'B99', capacity: 4, display_order: 99 });
+  const visit = await api(`/tables/${table.id}/visits`, 201, waiterToken, { guest_count: 2 });
+  const order = await api(`/visits/${visit.id}/orders`, 201, waiterToken, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: item.id, quantity: 1 }],
+  });
+  const queuedItem = order.items[0];
+
+  await api(`/menu-items/${item.id}/report-unavailable`, 403, managerToken, {
+    order_item_id: queuedItem.id,
+    version: queuedItem.version,
+  });
+  await api(`/menu-items/${item.id}/report-unavailable`, 403, waiterToken, {
+    order_item_id: queuedItem.id,
+    version: queuedItem.version,
+  });
+  await api(`/menu-items/${item.id}/report-unavailable`, 400, chefToken, {});
 
   const waiterSocket = await connectSocket(waiterToken);
   const updatedEvent = new Promise<{ id: string }>((resolve) => waiterSocket.once('MENU_UPDATED_EVENT', resolve));
 
-  const reported = await api(`/menu-items/${item.id}/report-unavailable`, 200, chefToken, {});
+  const reported = await api(`/menu-items/${item.id}/report-unavailable`, 200, chefToken, {
+    order_item_id: queuedItem.id,
+    version: queuedItem.version,
+  });
   assert.equal(reported.id, item.id);
   assert.equal((await updatedEvent).id, item.id);
 

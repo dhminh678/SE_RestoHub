@@ -82,14 +82,12 @@ export function useTimedMessage(durationMs = NOTICE_AUTO_DISMISS_MS) {
 }
 
 export function useTimedNotices(durationMs = NOTICE_AUTO_DISMISS_MS, maxItems = 5) {
-  const [items, setItems] = useState<TimedNotice[]>([]);
+  const [state, setState] = useState<{ visible: TimedNotice[]; queue: TimedNotice[] }>({
+    visible: [],
+    queue: [],
+  });
   const timers = useRef(new Map<string, number>());
   const seq = useRef(0);
-
-  useEffect(() => () => {
-    for (const timer of timers.current.values()) window.clearTimeout(timer);
-    timers.current.clear();
-  }, []);
 
   const dismiss = useCallback((id: string) => {
     const timer = timers.current.get(id);
@@ -97,20 +95,46 @@ export function useTimedNotices(durationMs = NOTICE_AUTO_DISMISS_MS, maxItems = 
       window.clearTimeout(timer);
       timers.current.delete(id);
     }
-    setItems((current) => current.filter((entry) => entry.id !== id));
+    setState(({ visible, queue }) => {
+      const nextVisible = visible.filter((entry) => entry.id !== id);
+      const slots = maxItems - nextVisible.length;
+      if (slots <= 0 || queue.length === 0) {
+        return nextVisible.length === visible.length ? { visible, queue } : { visible: nextVisible, queue };
+      }
+      return {
+        visible: [...nextVisible, ...queue.slice(0, slots)],
+        queue: queue.slice(slots),
+      };
+    });
+  }, [maxItems]);
+
+  useEffect(() => {
+    for (const item of state.visible) {
+      if (timers.current.has(item.id)) continue;
+      const timer = window.setTimeout(() => {
+        timers.current.delete(item.id);
+        dismiss(item.id);
+      }, durationMs);
+      timers.current.set(item.id, timer);
+    }
+  }, [state.visible, durationMs, dismiss]);
+
+  useEffect(() => () => {
+    for (const timer of timers.current.values()) window.clearTimeout(timer);
+    timers.current.clear();
   }, []);
 
   const push = useCallback((text: string, tone: 'info' | 'warning' = 'info') => {
-    const id = `${Date.now()}-${++seq.current}`;
-    setItems((current) => [...current, { id, text, tone }].slice(-maxItems));
-    const timer = window.setTimeout(() => {
-      timers.current.delete(id);
-      setItems((current) => current.filter((entry) => entry.id !== id));
-    }, durationMs);
-    timers.current.set(id, timer);
-  }, [durationMs, maxItems]);
+    const entry: TimedNotice = { id: `${Date.now()}-${++seq.current}`, text, tone };
+    setState(({ visible, queue }) => {
+      if (visible.length < maxItems) {
+        return { visible: [...visible, entry], queue };
+      }
+      return { visible, queue: [...queue, entry] };
+    });
+  }, [maxItems]);
 
-  return { items, push, dismiss };
+  return { items: state.visible, push, dismiss };
 }
 
 export function useAction(reload: () => void) {

@@ -40,7 +40,10 @@ test('Unavailable dish · báo hết món gỡ thẻ chờ KDS, thông báo Ph�
 
   // Bếp báo hết Cơm gà xối mỡ -> Phục vụ nhận thông báo tên món, khóa nút thêm, giỏ nháp cảnh báo & chặn gửi, dòng QUEUED tự hủy kèm lý do
   await ui.act(async () => {
-    await ui.api(`/menu-items/${f.dish.id}/report-unavailable`, 200, chef, {});
+    await ui.api(`/menu-items/${f.dish.id}/report-unavailable`, 200, chef, {
+      order_item_id: f.order1.items[0].id,
+      version: f.order1.items[0].version,
+    });
   });
 
   await ui.waitFor(
@@ -82,7 +85,7 @@ test('Unavailable dish · báo hết món gỡ thẻ chờ KDS, thông báo Ph�
   await ui.unmount();
 
   // 3. Trên POS: Thu ngân đang mở báo giá B02 (Bò lúc lắc 95k + Nước cam QUEUED 35k = 130k); khi Bếp báo hết Nước cam, báo giá cũ bị hủy và tiền tạm tính về 95k
-  await ui.api(`/visits/${f.visits[1].id}/orders`, 201, waiter, {
+  const orangeOrder = await ui.api(`/visits/${f.visits[1].id}/orders`, 201, waiter, {
     request_id: randomUUID(),
     send: true,
     items: [{ menu_item_id: f.orange.id, quantity: 1 }],
@@ -98,7 +101,10 @@ test('Unavailable dish · báo hết món gỡ thẻ chờ KDS, thông báo Ph�
   assert.match(ui.container.querySelector('.bill')!.textContent!, /130\.000/);
 
   await ui.act(async () => {
-    await ui.api(`/menu-items/${f.orange.id}/report-unavailable`, 200, chef, {});
+    await ui.api(`/menu-items/${f.orange.id}/report-unavailable`, 200, chef, {
+      order_item_id: orangeOrder.items[0].id,
+      version: orangeOrder.items[0].version,
+    });
   });
   await ui.waitFor(() =>
     ui.container.querySelector('.checkout-confirmation') === null
@@ -131,7 +137,10 @@ test('Unavailable dish · reconnect tải lại đúng món hết, lý do hủy 
 
   // Trong lúc Phục vụ mất mạng, Bếp báo hết Cơm gà xối mỡ
   await ui.act(async () => {
-    await ui.api(`/menu-items/${f.dish.id}/report-unavailable`, 200, chef, {});
+    await ui.api(`/menu-items/${f.dish.id}/report-unavailable`, 200, chef, {
+      order_item_id: f.order1.items[0].id,
+      version: f.order1.items[0].version,
+    });
   });
 
   // Reconnect -> tự tải lại thực đơn và đơn hàng: chặn giỏ nháp + hiện lý do hủy "Món đã hết"
@@ -179,8 +188,16 @@ test('Unavailable dish · Quản lý ngừng phục vụ không hiển thị th�
   assert.equal(ui.container.textContent?.includes('Món Bò lúc lắc đã hết'), false);
 
   // Chỉ khi Bếp báo hết món (reason: UNAVAILABLE_REPORTED) mới hiện banner thông báo hết món
+  const beefOrder = await ui.api(`/visits/${f.visits[1].id}/orders`, 201, f.sessions.waiter.token, {
+    request_id: randomUUID(),
+    send: true,
+    items: [{ menu_item_id: f.beef.id, quantity: 1 }],
+  });
   await ui.act(async () => {
-    await ui.api(`/menu-items/${f.beef.id}/report-unavailable`, 200, chef, {});
+    await ui.api(`/menu-items/${f.beef.id}/report-unavailable`, 200, chef, {
+      order_item_id: beefOrder.items[0].id,
+      version: beefOrder.items[0].version,
+    });
   });
   await ui.waitFor(() => ui.container.textContent?.includes('Món Bò lúc lắc đã hết') === true);
   await ui.unmount();
