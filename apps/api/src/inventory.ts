@@ -83,11 +83,18 @@ export function inventoryRoutes(db: Database, publish: Publish) {
     const table = receiving ? 'stock_receipts' : 'stock_issues';
     const detail = receiving ? 'stock_receipt_items' : 'stock_issue_items';
     const fk = receiving ? 'receipt_id' : 'issue_id';
-    router.get(path,read,async (_req,res) => {
+    router.get(path,read,async (req,res) => {
+      const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0,120) : '';
+      const pattern = q ? `%${q.replace(/[\\%_]/g,'\\$&')}%` : null;
+      const contextField = receiving ? "h.supplier_name ILIKE $1 ESCAPE '\\' OR COALESCE(h.note,'') ILIKE $1 ESCAPE '\\'" : "h.reason ILIKE $1 ESCAPE '\\'";
+      const where = pattern
+        ? `WHERE (h.code ILIKE $1 ESCAPE '\\' OR ${contextField} OR COALESCE(e.full_name,'') ILIKE $1 ESCAPE '\\' OR EXISTS (SELECT 1 FROM ${detail} d JOIN ingredients i ON i.id=d.ingredient_id WHERE d.${fk}=h.id AND (i.name ILIKE $1 ESCAPE '\\' OR i.code ILIKE $1 ESCAPE '\\')))`
+        : '';
       res.json((await db.query(`
-        SELECT h.*, (SELECT jsonb_agg((to_jsonb(d) - 'unit_cost') || jsonb_build_object('ingredient_name',i.name,'unit',i.unit) ORDER BY d.ingredient_id) FROM ${detail} d JOIN ingredients i ON i.id=d.ingredient_id WHERE d.${fk}=h.id) AS items
-        FROM ${table} h ORDER BY h.id DESC LIMIT 100
-      `)).rows);
+        SELECT h.*, e.full_name AS created_by_name,
+          (SELECT jsonb_agg((to_jsonb(d) - 'unit_cost') || jsonb_build_object('ingredient_name',i.name,'unit',i.unit) ORDER BY d.ingredient_id) FROM ${detail} d JOIN ingredients i ON i.id=d.ingredient_id WHERE d.${fk}=h.id) AS items
+        FROM ${table} h LEFT JOIN employees e ON e.id=h.created_by ${where} ORDER BY h.id DESC LIMIT 100
+      `, pattern ? [pattern] : [])).rows);
     });
     router.post(path, receiving ? manage : read, async (req,res) => {
       const b = receiving

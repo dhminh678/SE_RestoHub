@@ -189,12 +189,27 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
     await ui.fill('Tìm nguyên liệu','');await ui.click('Phiếu xuất');await ui.click('Tạo phiếu xuất');
     await ui.waitFor(()=>ui.container.querySelector('input[name="context"]')!==null);
     await ui.fill('Lý do xuất','Kiểm thử vượt tồn');await ui.fill('Nguyên liệu',f.ingredients[0].id);await ui.fill('Số lượng','1000');
+    assert.ok(ui.container.textContent?.includes('vượt tồn'));
     await ui.click('Ghi nhận phiếu');await ui.waitFor(()=>ui.container.querySelector('[role="alert"]')!==null);
     assert.equal(ui.field('Lý do xuất').value,'Kiểm thử vượt tồn');assert.equal(ui.field('Số lượng').value,'1000');
-    await ui.fill('Số lượng','1');await ui.click('Ghi nhận phiếu');
-    await ui.waitFor(()=>ui.field('Số lượng').value==='');
+    await ui.fill('Số lượng','1');
+    assert.ok(ui.container.textContent?.includes('Sau xuất: 11'));
+    await ui.click('Ghi nhận phiếu');
+    await ui.waitFor(()=>ui.field('Số lượng').value==='' && ui.container.textContent?.includes('Đã ghi nhận phiếu xuất kho')===true);
+    assert.ok(ui.container.textContent?.includes(f.sessions.manager.user.full_name));
+    await ui.fill('Tìm phiếu','không có');
+    await ui.waitFor(()=>ui.container.textContent?.includes('Không có phiếu phù hợp')===true);
+    await ui.fill('Tìm phiếu','Kiểm thử vượt tồn');
+    await ui.waitFor(()=>ui.container.querySelectorAll('tbody tr').length>=1);
     let ingredients:any;await ui.act(async()=>{ingredients=await ui.api('/ingredients',200,manager);});
     assert.equal(Number(ingredients.find((item:any)=>item.id===f.ingredients[0].id).stock_qty),11);
+    await ui.click('Phiếu nhập');await ui.click('Tạo phiếu nhập');
+    assert.equal(ui.container.textContent?.includes('Đơn giá nhập'),false);
+    await ui.fill('Nhà cung cấp','NCC Mới');await ui.fill('Ghi chú','Giao sáng');
+    await ui.fill('Nguyên liệu',f.ingredients[0].id);await ui.fill('Số lượng','2');
+    await ui.click('Ghi nhận phiếu');
+    await ui.waitFor(()=>ui.container.textContent?.includes('Đã ghi nhận phiếu nhập kho')===true
+      && ui.container.textContent?.includes('Giao sáng')===true);
     await ui.unmount();
   });
 

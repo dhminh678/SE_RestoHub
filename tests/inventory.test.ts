@@ -8,6 +8,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import sharp from 'sharp';
 import { HttpError } from '../apps/api/src/http.js';
+import { adjustStock } from '../apps/web/src/stock-quantity.js';
 import { cleanupUnusedIngredientImages, LOCAL_MENU_UPLOAD_DIR } from '../apps/api/src/menu-upload.js';
 import { setupTestApp } from './support.js';
 
@@ -114,7 +115,22 @@ test('Inventory · nhập kho, xuất kho nguyên tử (rollback khi vượt t�
   stock = await api('/ingredients', 200, managerToken);
   assert.equal(Number(stock[0].stock_qty), 3.25);
   assert.equal(Number(stock[1].stock_qty), 0.5);
-  assert.equal((await api('/stock-receipts', 200, chefToken))[0].items.length, 2);
+  const receipts = await api('/stock-receipts', 200, chefToken);
+  assert.equal(receipts[0].items.length, 2);
+  assert.ok(receipts[0].created_by_name);
+  assert.equal((await api('/stock-receipts?q=' + encodeURIComponent(receipts[0].code), 200, chefToken)).length, 1);
+  assert.equal((await api('/stock-receipts?q=' + encodeURIComponent('Bột mì'), 200, chefToken)).length, 1);
+  assert.equal((await api('/stock-receipts?q=%25', 200, chefToken)).length, 0);
+  const issues = await api('/stock-issues', 200, chefToken);
+  assert.ok(issues[0].created_by_name);
+  assert.equal((await api('/stock-issues?q=' + encodeURIComponent(issues[0].reason), 200, chefToken)).length, 1);
+  assert.equal((await api('/stock-issues?q=' + encodeURIComponent('không-tồn-tại'), 200, chefToken)).length, 0);
+
+  // Tính tồn dự kiến chính xác theo milliunit (không lệch dấu phẩy động)
+  assert.deepEqual(adjustStock('0.100', '0.2', true), { value: '0.300', negative: false });
+  assert.deepEqual(adjustStock('10000000000.123', '0.124', false), { value: '9999999999.999', negative: false });
+  assert.deepEqual(adjustStock('1.000', '1.001', false), { value: '-0.001', negative: true });
+  assert.equal(adjustStock('1.000', '0', true), null);
 });
 
 test('Inventory · tải lên ảnh nguyên liệu vào thư mục ingredients/, phân quyền và lưu/thay/gỡ URL', async (t) => {
