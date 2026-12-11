@@ -3,8 +3,6 @@
 **Môn học:** Nhập môn Công nghệ phần mềm  
 **Đơn vị:** Bộ môn Công nghệ phần mềm – Khoa Công nghệ thông tin – Đại học Khoa học tự nhiên TP. HCM
 
-*Yêu cầu nhóm sinh viên hoàn thành tài liệu kiểm thử cho đồ án đã được giao theo biểu mẫu đính kèm.*
-
 ---
 
 Tài liệu tập trung vào các chủ đề:
@@ -58,7 +56,7 @@ Tài liệu tập trung vào các chủ đề:
 | 27 | Reports · xuất báo cáo Excel (`.xlsx`), PDF và đồng bộ UI biểu đồ/bộ lọc | API `/reports/export`, UI `Reports` (`reports.test.ts`) | Kiểm tra xuất file `.xlsx`/`.pdf` tiếng Việt có dấu, kỳ rỗng và đồng bộ bộ lọc ngày `dd/mm/yyyy`. |
 | 28 | Workspace UI · điều hướng tác vụ, giữ form khi lỗi, sửa/hủy món chờ và kho | UI Quản lý, Phục vụ, Bếp, Thu ngân (`workspace-ui.test.ts`, `review-ui.test.ts`) | Kiểm tra toàn bộ tương tác giao diện theo vai trò, bố cục di động, phản hồi mạng lỗi và fallback ảnh món ăn. |
 | 29 | RestoHub E2E · đặt bàn, gọi món, KDS, hóa đơn, kho và phân quyền | Toàn bộ luồng API + DB + Socket.IO (`workflow.test.ts`) | Kiểm tra luồng vận hành khép kín từ đặt bàn → gọi món → bếp chế biến → phục vụ → thanh toán → dọn bàn. |
-| 30 | Inventory controls · đơn vị tính, xóa mềm, tái sử dụng mã và bảo toàn lịch sử | API `/ingredients`, `/stock-receipts`, `/stock-issues` (`inventory-controls.test.ts`) | Kiểm tra sáu đơn vị hợp lệ, giữ đơn vị cũ, mã chỉ trùng khi đã xóa mềm, chặn dòng kho đã xóa và giữ lịch sử. |
+| 30 | Inventory controls · đơn vị tính, xóa mềm, tái sử dụng mã và bảo toàn lịch sử | API `/ingredients`, `/stock-receipts`, `/stock-issues` (`inventory-controls.test.ts`) | Kiểm tra sáu đơn vị hợp lệ, giữ đơn vị cũ, chỉ cho phép dùng lại mã sau khi đã xóa mềm, chặn dòng kho đã xóa và giữ lịch sử. |
 | 31 | Stock counts · phiếu kiểm kê nháp, xác nhận, phân quyền và chống điều chỉnh lặp | API `/stock-counts`, `/stock-counts/:id/confirm` (`stock-counts.test.ts`) | Kiểm tra Bếp lập nháp, Quản lý xác nhận; bảo toàn lịch sử và rollback nếu tồn/phiên bản thay đổi. |
 | 32 | Stock counts UI · lập/sửa nháp, kiểm đếm lại và hướng dẫn trước xác nhận | UI `StockCounts` (`stock-counts-ui.test.ts`) | Kiểm tra bỏ qua dòng trống, giữ form khi lỗi, ẩn dòng đã xóa không còn số đếm và chặn xác nhận thiếu lý do chênh lệch. |
 | 33 | Notifications UI · tự đóng thông báo tạm sau 5 giây | UI thông báo dùng chung và Socket.IO (`notifications-ui.test.ts`) | Kiểm tra thời gian hiển thị độc lập, thông báo cùng nội dung, hàng đợi, đóng thủ công và giữ các lỗi/cảnh báo còn hiệu lực. |
