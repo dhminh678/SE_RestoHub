@@ -18,7 +18,7 @@
     "start": "node apps/api/dist/server.js",
     "db:migrate": "node scripts/migrate.mjs",
     "db:seed": "node scripts/seed.mjs",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test --test-concurrency=2 tests/*.test.ts",
     "db:bootstrap": "node scripts/bootstrap.mjs",
     "images:cleanup": "node --import tsx scripts/cleanup-images.mjs",
     "test:login-ui": "node --import tsx --test tests/login-ui.test.ts"

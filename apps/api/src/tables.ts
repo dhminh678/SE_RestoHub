@@ -157,5 +157,43 @@ export function tableRoutes(db: Database, publish: Publish) {
     publish('TABLE_UPDATED_EVENT', { id: tableId });
     res.sendStatus(204);
   });
+  router.post('/visits/:id/release', front, async (req,res) => {
+    const visitId = id.parse(req.params.id);
+    const b = z.object({ reason: text(500), discard_drafts: z.boolean().default(false) }).parse(req.body);
+    const result = await db.transaction(async (tx) => {
+      const context = requireRow((await tx.query('SELECT table_id FROM table_visits WHERE id=$1', [visitId])).rows[0], 'Không tìm thấy lượt phục vụ');
+      // Match checkout: table -> visit -> items. Order creation/sending also locks
+      // the visit, so a release cannot race past a newly submitted dish.
+      const table = await lockTable(tx, context.table_id);
+      const visit = await lockVisit(tx, visitId);
+      if (visit.closed_at) {
+        if (visit.released_by) return { visit, changed: false };
+        throw new HttpError(409, 'Lượt đã thanh toán. Hãy dùng thao tác Đã dọn xong');
+      }
+      if (table.status !== 'OCCUPIED') throw new HttpError(409, 'Bàn không còn ở trạng thái đang phục vụ. Hãy tải lại');
+      const { rows } = await tx.query<{ status: string }>(`
+        SELECT i.status FROM order_items i JOIN orders o ON o.id=i.order_id
+        WHERE o.visit_id=$1 ORDER BY i.id FOR UPDATE OF i
+      `, [visitId]);
+      if (rows.some((item) => !['DRAFT','CANCELLED'].includes(item.status))) {
+        throw new HttpError(409, 'Còn món chưa hủy trong lượt. Chỉ trả bàn khi chưa có món hoặc tất cả món đã hủy');
+      }
+      if (rows.some((item) => item.status === 'DRAFT') && !b.discard_drafts) {
+        throw new HttpError(409, 'Còn món nháp. Cần xác nhận bỏ toàn bộ món nháp trước khi trả bàn');
+      }
+      await tx.query(`
+        UPDATE order_items SET status='CANCELLED',cancel_reason=$2,version=version+1,updated_at=now()
+        WHERE order_id IN (SELECT id FROM orders WHERE visit_id=$1) AND status='DRAFT'
+      `, [visitId, `Bỏ món nháp khi trả bàn: ${b.reason}`]);
+      const saved = (await tx.query(`
+        UPDATE table_visits SET closed_at=now(),released_by=$2,release_reason=$3 WHERE id=$1 RETURNING *
+      `, [visitId, req.actor.id, b.reason])).rows[0];
+      await tx.query("UPDATE dining_tables SET status='AVAILABLE' WHERE id=$1", [visit.table_id]);
+      return { visit: saved, changed: true };
+    });
+    if (result.changed) publish('TABLE_UPDATED_EVENT', { id: result.visit.table_id });
+    const { id: releasedId, table_id, closed_at, released_by, release_reason } = result.visit;
+    res.json({ visit_id: releasedId, table_id, closed_at, released_by, release_reason });
+  });
   return router;
 }

@@ -4,8 +4,8 @@ import { Icon } from './icons';
 import { useMobileViewport } from './mobile-viewport';
 import { reservationLabel } from './date-time';
 import { Reservations } from './reservations';
-import type { Booking,MenuDetails,OrderItem,Table } from './types';
-import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,Panel,statusLabels,useAction,type ScreenProps } from './ui';
+import type { Booking,MenuDetails,OrderItem,ReleasedVisit,ReleaseVisitBody,Table } from './types';
+import { DataState,Feedback,Field,FilterChips,formValues,Grid,HeaderActions,ModalDialog,Panel,statusLabels,useAction,type ScreenProps } from './ui';
 
 export function Service({refresh,reload,manage=false,profile}:ScreenProps & {manage?:boolean;profile?:ReactNode}) {
   const tables = useData<Table[]>('/tables',refresh);
@@ -80,8 +80,9 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
       </form>}
       {current.status==='CLEANING' && <button disabled={action.busy} onClick={() => void action.run(
         () => request(`/tables/${current.id}/cleaned`,{}),'Đã chuyển bàn về Trống')}>Đã dọn xong</button>}
-      {current.visit_id && <OrderDesk key={current.visit_id} visitId={current.visit_id} canOrder={!manage && current.status==='OCCUPIED'}
-        canEdit={!manage && current.status==='OCCUPIED'} canServe={!manage} refresh={refresh} reload={reload} onDraftChange={setHasDraft}/>}
+      {current.visit_id && <OrderDesk key={`visit-${current.visit_id}`} visitId={current.visit_id} canOrder={!manage && current.status==='OCCUPIED'}
+        canEdit={!manage && current.status==='OCCUPIED'} canServe={!manage} canRelease={current.status==='OCCUPIED'}
+        refresh={refresh} reload={reload} onDraftChange={setHasDraft}/>}
       <Reservations table={current} tables={tables?.value ?? []} refresh={refresh} reload={reload}/>
     </Panel>}
     </div>
@@ -99,8 +100,8 @@ export function Service({refresh,reload,manage=false,profile}:ScreenProps & {man
   </div>;
 }
 
-function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChange}:ScreenProps & {
-  visitId:string; canOrder:boolean; canEdit:boolean; canServe:boolean;onDraftChange?:(hasDraft:boolean)=>void;
+function OrderDesk({visitId,canOrder,canEdit,canServe,canRelease,refresh,reload,onDraftChange}:ScreenProps & {
+  visitId:string; canOrder:boolean; canEdit:boolean; canServe:boolean;canRelease:boolean;onDraftChange?:(hasDraft:boolean)=>void;
 }) {
   const menu = useData<MenuDetails[]>(canOrder ? '/menu-items' : null,refresh);
   const items = useData<OrderItem[]>(`/visits/${visitId}/order-items`,refresh);
@@ -108,7 +109,11 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
   const [menuCategory,setMenuCategory] = useState('');
   const [menuTerm,setMenuTerm] = useState('');
   const [edit,setEdit] = useState<OrderItem | null>(null);
+  const [releaseOpen,setReleaseOpen] = useState(false);
+  const [releaseReason,setReleaseReason] = useState('');
+  const [discardDrafts,setDiscardDrafts] = useState(false);
   useEffect(()=>{onDraftChange?.(cart.length>0);},[cart.length,onDraftChange]);
+  useEffect(()=>()=>onDraftChange?.(false),[onDraftChange]);
   const requestId = useRef<string | null>(null);
   const action = useAction(reload);
   const currentMenu = menu?.value;
@@ -122,11 +127,39 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,refresh,reload,onDraftChan
     : [];
   const blockedCartNames = [...new Set(blockedCartLines.map((line) => line.name))];
   const hasBlockedCartItems = blockedCartLines.length > 0;
+  const hasDrafts = cart.length>0 || !!items?.value?.some((item)=>item.status==='DRAFT');
+  const hasUncancelledItems = !!items?.value?.some((item)=>!['DRAFT','CANCELLED'].includes(item.status));
   function changeItem(item: OrderItem, patch: object) {
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
   return <>
-    <Feedback busy={action.busy} error={action.error} message={action.message}/>
+    {!(canRelease && releaseOpen) && <Feedback busy={action.busy} error={action.error} message={action.message}/>}
+    {canRelease && <button type="button" className="secondary" disabled={action.busy || !items?.value || items.loading || !!items.error}
+      onClick={()=>{setReleaseReason('');setDiscardDrafts(false);setReleaseOpen(true);}}>Trả bàn về trống</button>}
+    {canRelease && releaseOpen && <ModalDialog title="Trả bàn về trống" className="release-table-dialog" busy={action.busy} initialFocus="textarea"
+      onClose={()=>setReleaseOpen(false)}>
+      <p>Kết thúc lượt phục vụ hiện tại và đưa bàn về Trống. Thao tác này không tạo hóa đơn.</p>
+      <Feedback busy={action.busy} error={action.error}/>
+      {hasUncancelledItems && <p className="notice warning" role="alert">Còn món chưa hủy. Hãy xử lý các món trong lượt trước khi trả bàn.</p>}
+      <form className="fields" onSubmit={(e)=>{
+        e.preventDefault();
+        if (hasUncancelledItems || (hasDrafts && !discardDrafts)) return;
+        const body:ReleaseVisitBody={reason:releaseReason.trim(),discard_drafts:discardDrafts};
+        void action.run(async()=>{
+          try {
+            await request<ReleasedVisit>(`/visits/${visitId}/release`,body);
+            setCart([]);requestId.current=null;setEdit(null);onDraftChange?.(false);setReleaseOpen(false);
+          } catch (error) {reload();throw error;}
+        },'Đã trả bàn về Trống');
+      }}>
+        <Field label="Lý do trả bàn"><textarea name="reason" required maxLength={500} disabled={action.busy}
+          value={releaseReason} onChange={(e)=>setReleaseReason(e.target.value)}/></Field>
+        {hasDrafts && <label className="check"><input type="checkbox" checked={discardDrafts} disabled={action.busy}
+          onChange={(e)=>setDiscardDrafts(e.target.checked)}/>Tôi đồng ý bỏ toàn bộ món nháp của lượt này, gồm phiếu đang soạn và món nháp đã lưu.</label>}
+        <div className="actions"><button type="button" className="secondary" disabled={action.busy} onClick={()=>setReleaseOpen(false)}>Quay lại</button>
+          <button disabled={action.busy || hasUncancelledItems || !items?.value || items.loading || !!items.error || !releaseReason.trim() || (hasDrafts && !discardDrafts)}>Xác nhận trả bàn</button></div>
+      </form>
+    </ModalDialog>}
     {canOrder && <div className="order-desk">
       <h3>Chọn món</h3>
       <Field label="Tìm món"><input type="search" value={menuTerm} onChange={(e)=>setMenuTerm(e.target.value)} placeholder="Tên hoặc mã món…"/></Field>

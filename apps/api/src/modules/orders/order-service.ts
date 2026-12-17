@@ -47,7 +47,7 @@ export async function createOrder(db: Database, visitId: string, actorId: string
       }
     }
     const visit = await lockVisit(tx,visitId);
-    if (visit.closed_at) throw new HttpError(409, 'Lượt đã thanh toán');
+    if (visit.closed_at) throw new HttpError(409, 'Lượt phục vụ đã kết thúc');
     const order = await orders.insertOrder(tx,makeCode('ORD'),b.request_id,requestHash,visitId,actorId);
     for (const line of b.items) {
       await orders.insertOrderItem(tx,order.id,menus.get(line.menu_item_id)!,line.quantity,line.note);
@@ -64,7 +64,7 @@ export async function sendOrder(db: Database, orderId: string) {
     const visit = await lockVisit(tx,order.visit_id);
     const current = await orders.getOrder(tx,orderId);
     if (current.sent_at) return { order: current, sent: false };
-    if (visit.closed_at) throw new HttpError(409,'Lượt đã thanh toán');
+    if (visit.closed_at) throw new HttpError(409,'Lượt phục vụ đã kết thúc');
     return { order: await queueOrder(tx,orderId), sent: true };
   });
 }

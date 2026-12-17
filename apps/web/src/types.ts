@@ -38,6 +38,14 @@ export type Booking = {
   status: string;
   note: string | null;
 };
+export type ReleaseVisitBody = { reason: string; discard_drafts: boolean };
+export type ReleasedVisit = {
+  visit_id: string;
+  table_id: string;
+  closed_at: string;
+  released_by: string;
+  release_reason: string;
+};
 export type OrderItem = {
   category_id?: string;
   category?: string;

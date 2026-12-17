@@ -324,6 +324,8 @@ Khi giao diện báo `Failed to fetch`, kiểm tra API health, giá trị `VITE_
 
 Tên món và dữ liệu có thể khác nhau giữa `npm run demo` và `npm run db:seed`; hãy chọn món hiện có trong thực đơn khi thực hiện kịch bản.
 
+Nếu xếp nhầm bàn hoặc khách rời đi trước khi dùng dịch vụ, Phục vụ/Quản lý mở chi tiết bàn → **Trả bàn về trống** → nhập lý do và xác nhận. Chỉ được trả khi chưa có món hoặc mọi món đã hủy; nếu có món nháp phải đồng ý bỏ nháp. Không tạo hóa đơn. Xem [quy tắc trả bàn và migration](docs/table-release.md).
+
 ## Kiểm tra và kiểm thử
 
 Chạy từ thư mục gốc:
@@ -336,7 +338,7 @@ npm test
 
 - `npm run check`: kiểm tra TypeScript cho API, frontend và tests.
 - `npm run build`: build API và frontend.
-- `npm test`: chạy các file `tests/*.test.ts` bằng `node --import tsx --test`, gồm kiểm thử tổng thể (`workflow.test.ts`) và các bộ test theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`).
+- `npm test`: chạy toàn bộ `tests/*.test.ts`, tối đa hai tiến trình đồng thời để giới hạn bộ nhớ PGlite, gồm kiểm thử tổng thể (`workflow.test.ts`) và các bộ test theo nghiệp vụ (`auth`, `catalog`, `tables`, `orders`, `checkout`, `inventory`, `reports`).
 
 Kiểm thử giao diện đăng nhập nằm trong `tests/login-ui.test.ts` và cũng chạy trong `npm test`/CI. Để chạy riêng, dùng `npm run test:login-ui`. Bộ test dùng JSDOM để thao tác form React và API thật từ `setupTestApp`, kiểm tra bốn role, sai mật khẩu, role do backend trả về, khởi tạo lại ứng dụng với session còn lưu, đăng xuất và việc không tự focus ô nhập. Kiểm thử DOM không thay thế việc kiểm tra bố cục và bàn phím trên thiết bị thật.
 
