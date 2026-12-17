@@ -46,9 +46,22 @@ test('Table release UI · cancel preserves cart, explicit consent, failed reques
     ? new Response(JSON.stringify({ error: 'Không thể lưu lúc này' }), { status: 503 }) : request.next());
   await ui.click('Xác nhận trả bàn');
   await ui.waitFor(() => !!ui.container.querySelector('dialog [role="alert"]'));
+  assert.equal(ui.container.querySelectorAll('[role="alert"]').length, 1, 'The release error must be announced only inside the open dialog');
+  assert.match(ui.container.querySelector('dialog [role="alert"]')!.textContent!, /Không thể lưu lúc này/);
   assert.equal(ui.container.querySelector<HTMLTextAreaElement>('dialog textarea')!.value, 'Khách rời đi');
   assert.equal(ui.container.querySelectorAll('.cart-line').length, 1);
   assert.equal(ui.container.querySelector<HTMLInputElement>('dialog input[type="checkbox"]')!.checked, true);
+  await ui.waitFor(() => !ui.button('Xác nhận trả bàn').disabled);
+  await ui.click('Quay lại');
+  assert.equal(ui.container.querySelector('dialog'), null);
+  assert.equal(ui.container.querySelectorAll('[role="alert"]').length, 1, 'Closing the dialog must keep a single error in the shared feedback area');
+  assert.match(ui.container.querySelector('[role="alert"]')!.textContent!, /Không thể lưu lúc này/);
+  assert.equal(ui.container.querySelectorAll('.cart-line').length, 1);
+  await ui.click('Trả bàn về trống');
+  assert.equal(ui.container.querySelectorAll('[role="alert"]').length, 1, 'Reopening must move the error back into the dialog without duplication');
+  assert.ok(ui.container.querySelector('dialog [role="alert"]'));
+  await reason(ui, 'Khách rời đi');
+  await consent(ui);
   await ui.waitFor(() => !ui.button('Xác nhận trả bàn').disabled);
 
   let unblock!: () => void, started = false;

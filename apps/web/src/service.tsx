@@ -133,7 +133,7 @@ function OrderDesk({visitId,canOrder,canEdit,canServe,canRelease,refresh,reload,
     return request(`/order-items/${item.id}`,{ version:item.version,...patch },'PATCH');
   }
   return <>
-    <Feedback busy={action.busy} error={action.error} message={action.message}/>
+    {!(canRelease && releaseOpen) && <Feedback busy={action.busy} error={action.error} message={action.message}/>}
     {canRelease && <button type="button" className="secondary" disabled={action.busy || !items?.value || items.loading || !!items.error}
       onClick={()=>{setReleaseReason('');setDiscardDrafts(false);setReleaseOpen(true);}}>Trả bàn về trống</button>}
     {canRelease && releaseOpen && <ModalDialog title="Trả bàn về trống" className="release-table-dialog" busy={action.busy} initialFocus="textarea"
