@@ -14,7 +14,7 @@ export function requireRow<T>(row: T | undefined, message = 'Không tìm thấy 
 
 export const text = (max: number) => z.string().trim().min(1).max(max);
 export const id = z.string().regex(/^[1-9][0-9]{0,18}$/)
-  .refine((value) => BigInt(value) <= 9223372036854775807n, 'Mã định danh không hợp lệ');
+  .pipe(z.string().refine((value) => BigInt(value) <= 9223372036854775807n, 'Mã định danh không hợp lệ'));
 export const count = z.number().int().positive().max(2147483647);
 export const timestamp = z.iso.datetime({ offset: true });
 export const money = z.string().regex(/^\d{1,14}$/, 'Nhập số tiền nguyên theo VNĐ');

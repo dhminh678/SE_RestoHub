@@ -81,7 +81,7 @@ export function checkoutRoutes(db: Database, publish: Publish) {
     const b = discount.parse(req.body ?? {});
     const result = await db.transaction(async (tx) => {
       const visit = await lockVisit(tx,visitId);
-      if (visit.closed_at) throw new HttpError(409,'Lượt đã thanh toán');
+      if (visit.closed_at) throw new HttpError(409,'Lượt phục vụ đã kết thúc');
       const table = (await tx.query('SELECT table_number FROM dining_tables WHERE id=$1', [visit.table_id])).rows[0];
       return quote(tx,visitId,b,table.table_number);
     });

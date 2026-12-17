@@ -364,7 +364,9 @@ test('Workspace UI · quản lý, kho, phục vụ, bếp và POS', async(t)=>{
   await t.test('phiên bị thu hồi quay lại đăng nhập và giải thích lý do',async()=>{
     await ui.mount(f.sessions.manager);await ui.waitFor(()=>ui.container.querySelector('.metrics')!==null);
     await ui.act(async()=>{await ui.api('/auth/logout',204,manager,{});});
-    await ui.click('Làm mới');
+    // A pending dashboard request can already receive 401 after revocation,
+    // especially on PostgreSQL; the app then leaves before Refresh is clicked.
+    if (!ui.container.querySelector('.login-card')) await ui.click('Làm mới');
     await ui.waitFor(()=>ui.container.querySelector('.login-card')!==null);
     assert.match(ui.container.querySelector('[role="alert"]')!.textContent!,/Phiên đăng nhập đã hết hạn/);
     assert.equal(ui.window.sessionStorage.getItem('restohub.session'),null);

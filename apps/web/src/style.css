@@ -614,6 +614,9 @@ nav { display: grid; align-content: start; gap: 5px; padding: 0 10px; }
 }
 .menu-editor-dialog::backdrop { background: #0f172a80; }
 .menu-editor-dialog > .panel { margin: 0; border: 0; }
+.release-table-dialog > .panel { padding: 22px; }
+.release-table-dialog .fields > label { flex-basis: 100%; }
+.release-table-dialog .actions { width: 100%; justify-content: flex-end; }
 .menu-editor-dialog .fields > label:not(.check) { flex-basis: calc(50% - 7px); min-width: 0; }
 @media (max-width: 600px) {
   .menu-editor-dialog .fields > label:not(.check) { flex-basis: 100%; }

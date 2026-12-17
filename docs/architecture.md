@@ -45,7 +45,7 @@ Các đường dẫn trong bảng tương đối so với tiền tố `/api`. Ch
 |---|---|---|
 | `auth.ts` | `POST /auth/login`, `GET /auth/me`, `POST /auth/logout`, `GET /employees` | Vai trò, nhân viên và phiên đăng nhập |
 | `catalog.ts` | `GET /menu-categories`, `GET /menu-items`, `PATCH /menu-items/:id` | Nhóm món, món, giá hiện tại và trạng thái phục vụ |
-| `tables.ts` | `GET /tables`, `POST /reservations`, `POST /tables/:id/visits`, `POST /tables/:id/cleaned` | Bàn, lịch đặt và lượt phục vụ |
+| `tables.ts` | `GET /tables`, `POST /reservations`, `POST /tables/:id/visits`, `POST /visits/:id/release`, `POST /tables/:id/cleaned` | Bàn, lịch đặt và lượt phục vụ |
 | [`modules/orders/`](../apps/api/src/modules/orders) | `POST /visits/:id/orders`, `POST /orders/:id/send`, `GET /kitchen/queue`, `PATCH /order-items/:id` | Phiếu gọi món, món trong lượt và trạng thái chế biến |
 | `checkout.ts` | `POST /visits/:id/invoice-preview`, `POST /visits/:id/checkout`, `GET /invoices`, `POST /vouchers` | Hóa đơn, chi tiết hóa đơn và voucher |
 | `inventory.ts` | `GET /ingredients`, `GET/POST /stock-receipts`, `GET/POST /stock-issues` | Nguyên liệu, tồn và phiếu nhập/xuất |
